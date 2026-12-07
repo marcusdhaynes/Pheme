@@ -27,6 +27,7 @@ concurrency:
 
 jobs:
   intake:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment:
@@ -35,6 +36,7 @@ jobs:
       - name: Checkout PHEME
         uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: true
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -116,7 +118,19 @@ jobs:
           done
           echo 'The uploaded Pages artifact did not become visible in time.' >&2
           exit 1
+      - name: Check that this edition is still current
+        id: current-edition
+        run: |
+          set -euo pipefail
+          remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$(git rev-parse HEAD)" != "$remote" ]]; then
+            echo "::notice::Skipping a superseded PHEME edition"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish the refreshed edition directly
+        if: steps.current-edition.outputs.publish == 'true'
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}

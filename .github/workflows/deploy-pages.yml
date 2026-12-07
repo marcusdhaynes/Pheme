@@ -18,12 +18,15 @@ concurrency:
 jobs:
   publish:
     name: Test and deploy PHEME
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
     steps:
       - name: Check out PHEME
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Validate JavaScript
         run: |
@@ -77,7 +80,19 @@ jobs:
           done
           echo 'The uploaded Pages artifact did not become visible in time.' >&2
           exit 1
+      - name: Check that this edition is still current
+        id: current-edition
+        run: |
+          set -euo pipefail
+          remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$(git rev-parse HEAD)" != "$remote" ]]; then
+            echo "::notice::Skipping a superseded PHEME edition"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish live edition
+        if: steps.current-edition.outputs.publish == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
         with:
