@@ -45,6 +45,7 @@ jobs:
           node --check app.js
           node --check news-engine.js
           node --check sw.js
+          node --test tests/scoped-updates.test.cjs
       - name: Fetch live GDELT GAL RSS headlines (194-country topic catalog)
         run: python scripts/build_news.py
       - name: Validate feed structure
@@ -81,6 +82,10 @@ jobs:
           mkdir -p dist/news
           cp index.html styles.css app.js news-engine.js sw.js icon.svg manifest.webmanifest dist/
           cp news/stories.json dist/news/stories.json
+          build_id=$(git rev-parse HEAD)
+          [[ "$build_id" =~ ^[0-9a-f]{40}$ ]]
+          sed -i "s/SOMNIEL_SHELL_BUILD/$build_id/" dist/sw.js
+          node --check dist/sw.js
           touch dist/.nojekyll
           test -s dist/news/stories.json
       - name: Configure Pages for the refreshed edition
