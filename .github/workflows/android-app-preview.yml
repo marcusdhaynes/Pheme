@@ -34,7 +34,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
       - run: gradle -p android-preview assembleDebug assembleDebugAndroidTest --no-daemon
       - name: Preserve installable APK labeled as debug preview
-        uses: actions/upload-artifact@b7c566a772e6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Pheme-Android-Debug-Preview
           path: android-preview/app/build/outputs/apk/debug/app-debug.apk
