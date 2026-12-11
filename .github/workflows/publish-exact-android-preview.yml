@@ -1,0 +1,36 @@
+name: Publish exact Android preview
+on:
+  push:
+    branches: [publish/verified-preview-20261211]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  promote:
+    if: github.repository == 'marcusdhaynes/Pheme'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: 1442489ed7342fa2d54a76637f6f219715bd1f80
+      RUN: "48791368908"
+      ARTIFACT: "16526580392"
+      INNER: app-debug.apk
+      FILE: Pheme-Android-Preview.apk
+      EXPECT: 3583bd05c45059b9a93ce579ccb698e6f4d08949a41fa3b31a4dc5ca73497923
+      TAG: preview-apk-20261211-1442489ed7
+    steps:
+      - name: Publish only the qualified bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/actions/runs/$RUN" --jq .head_sha)" = "$SRC"
+          test "$(gh api "repos/$repo/actions/runs/$RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$repo/actions/artifacts/$ARTIFACT" --jq .workflow_run.id)" = "$RUN"
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT/zip" > candidate.zip
+          test "$(zipinfo -1 candidate.zip | grep -Fxc "$INNER")" = 1
+          unzip -p candidate.zip "$INNER" > "$FILE"
+          printf '%s  %s\n' "$EXPECT" "$FILE" | sha256sum --check --strict
+          printf '%s  %s\n' "$EXPECT" "$FILE" > SHA256SUMS.txt
+          gh release create "$TAG" "$FILE" SHA256SUMS.txt -R "$repo" --target "$SRC" --prerelease --latest=false --title "Android preview (December 11, 2026)" --notes "Separately installable Android preview (com.somniel.pheme.preview). Not a Play Store or in-place update build. Android offline launch, country filters and rendering stories verified. Live feed endpoint reachable; live network UI not qualified. Exact qualification: https://github.com/$repo/actions/runs/$RUN . SHA-256: $EXPECT."
