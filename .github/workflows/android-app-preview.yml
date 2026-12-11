@@ -30,6 +30,36 @@ jobs:
           mkdir -p "$out"
           cp index.html styles.css app.js news-engine.js icon.svg manifest.webmanifest sw.js "$out/"
           cp -r news data updates "$out/"
+          python3 - "$out/news-engine.js" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          original = p.read_text()
+          needle = "fetch('./news/stories.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('Feed unavailable');return r.json();})"
+          assert original.count(needle) == 1
+          p.write_text(original.replace(needle, """(async () => {
+              try {
+                const r=await fetch('https://marcusdhaynes.github.io/Pheme/news/stories.json',
+                  {mode:'cors',credentials:'omit',redirect:'error',cache:'no-cache',signal:AbortSignal.timeout(6000)});
+                if(!r.ok||!r.body)throw Error('Live feed unavailable');
+                const reader=r.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
+                let total=0,text='';
+                try {
+                  for (;;) {
+                    const {done,value}=await reader.read();if(done)break;
+                    total+=value.byteLength;if(total>20*1024*1024)throw Error('Live feed is too large');
+                    text+=decoder.decode(value,{stream:true});
+                  }
+                } finally { await reader.cancel().catch(()=>{}); }
+                const data=JSON.parse(text+decoder.decode());
+                if(!Array.isArray(data.events)||!data.events.length||data.events.length>4000)throw Error('Unexpected live feed');
+                return data;
+              } catch (_) {
+                const snapshot=await fetch('./news/stories.json',{cache:'no-cache'});
+                if(!snapshot.ok)throw Error('Bundled feed unavailable');return snapshot.json();
+              }
+            })()"""))
+          PY
           test -s "$out/index.html"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
       - run: gradle -p android-preview assembleDebug assembleDebugAndroidTest --no-daemon
