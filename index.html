@@ -77,6 +77,7 @@
         <button class="text-button" id="bookmarks-button">Bookmarks <span class="bookmark-count" id="bookmark-count"></span></button>
       </nav>
       <div class="bar-actions">
+        <button class="somniel-entry" id="somniel-login-button" type="button">Sign in</button>
         <button class="icon-button" id="search-toggle" aria-label="Search stories" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
         <button class="icon-button" id="print-button" aria-label="Print newspaper" title="Print newspaper"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 9V3h14v6M5 18H3V9h18v9h-2M6 14h12v7H6zM17 11h2"/></svg></button>
         <button class="icon-button settings-gear" id="settings-toggle" aria-label="Open settings" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m10 2-.4 2.1-1.9.8-1.8-1.2-2.2 2.2 1.2 1.8-.8 1.9L2 10v4l2.1.4.8 1.9-1.2 1.8 2.2 2.2 1.8-1.2 1.9.8L10 22h4l.4-2.1 1.9-.8 1.8 1.2 2.2-2.2-1.2-1.8.8-1.9L22 14v-4l-2.1-.4-.8-1.9 1.2-1.8-2.2-2.2-1.8 1.2-1.9-.8L14 2Z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -146,5 +147,146 @@
   <script src="./updates/updates.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="./news-engine.js" defer></script>
+  <dialog id="somniel-dialog" class="somniel-dialog" aria-label="Somniel Login"><button class="dialog-close" id="somniel-dialog-close" aria-label="Close sign-in">✕</button><div id="somniel-login-mount" aria-live="polite"></div><p class="somniel-status" id="somniel-status" role="status"></p></dialog>
+  <script type="module">
+  // Somniel Login — additive sign-in surface for Pheme. The login UI and
+  // identity logic are NOT copied into this app: both load at runtime from
+  // the canonical hosted Somniel Login modules, always latest
+  // (?load=Date.now(), no version pinning), so any Somniel Login change
+  // propagates to Pheme automatically. News reading stays ungated; if the
+  // canonical modules cannot load, Pheme keeps working exactly as before.
+  // OAuth follows the portal relay pattern: PKCE verifier + nonce stored
+  // locally, navigate to the portal callback with #pheme_oauth=1, and the
+  // portal returns ?pheme_oauth=<nonce>&code=... for exchangeCode on boot.
+  const PANEL_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/panel.mjs';
+  const IDENTITY_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/identity.mjs';
+  const ACCOUNT_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/account-manager.mjs';
+  const CALLBACK='https://marcusdhaynes.github.io/Somniel/somniel-login/account/';
+  const SESSION_KEY='pheme.somniel.session.v1';
+  const PENDING_KEY='pheme.oauth.pending.v1';
+  const RETURN_PARAM='pheme_oauth';
+  const button=document.getElementById('somniel-login-button');
+  const dialog=document.getElementById('somniel-dialog');
+  const root=document.getElementById('somniel-login-mount');
+  const statusEl=document.getElementById('somniel-status');
+  let modulesPromise=null,identity=null,user=null,username='',authError='',initPromise=null;
+  const keepConsent=()=>{try{return localStorage.getItem('somniel.keepSignedIn.v1')==='1';}catch{return false;}};
+  function loadModules(){
+    if(!modulesPromise){
+      const stamp='?load='+Date.now();
+      modulesPromise=Promise.all([import(PANEL_URL+stamp),import(IDENTITY_URL+stamp),import(ACCOUNT_URL+stamp)])
+        .then(([panel,identityApi,accountApi])=>{
+          if(typeof panel.mountSomnielLogin!=='function'||typeof identityApi.SomnielIdentity!=='function')throw new Error('Somniel Login modules are incompatible.');
+          return {panel,identityApi,accountApi};
+        }).catch(err=>{modulesPromise=null;throw err;});
+    }
+    return modulesPromise;
+  }
+  async function getIdentity(){
+    const {identityApi}=await loadModules();
+    if(!identity){
+      const keep=keepConsent();
+      identity=new identityApi.SomnielIdentity(undefined,undefined,keep?localStorage:sessionStorage,{sessionKey:keep?identityApi.SHARED_SESSION_KEY:SESSION_KEY});
+    }
+    return identity;
+  }
+  const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  async function beginOAuth(provider){
+    const verifier=encode(crypto.getRandomValues(new Uint8Array(32)));
+    const nonce=encode(crypto.getRandomValues(new Uint8Array(24)));
+    const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    const pending=JSON.stringify({verifier,nonce,started:Date.now()});
+    try{sessionStorage.setItem(PENDING_KEY,pending);}catch{}
+    try{localStorage.setItem(PENDING_KEY,pending);}catch{}
+    const params=new URLSearchParams({[RETURN_PARAM]:'1',origin:location.origin,nonce,provider,challenge});
+    location.assign(CALLBACK+'#'+params.toString());
+  }
+  function applyKeep(){
+    const box=root.querySelector('#keepSignedIn');
+    const keep=box?box.checked:keepConsent();
+    try{if(keep)localStorage.setItem('somniel.keepSignedIn.v1','1');else localStorage.removeItem('somniel.keepSignedIn.v1');}catch{}
+    loadModules().then(({identityApi})=>{
+      if(!identity)return;
+      if(keep)identity.useStorage(localStorage,identityApi.SHARED_SESSION_KEY);
+      else if(identity.sessionKey===identityApi.SHARED_SESSION_KEY)identity.useStorage(sessionStorage,SESSION_KEY);
+    }).catch(()=>{});
+  }
+  function updateButton(){button.textContent=user?(username?'@'+username:'Account'):'Sign in';}
+  function init(){
+    if(initPromise)return initPromise;
+    initPromise=(async()=>{
+      try{
+        const url=new URL(location.href);
+        const account=await getIdentity();
+        if(url.searchParams.has(RETURN_PARAM)){
+          const nonce=url.searchParams.get(RETURN_PARAM),code=url.searchParams.get('code'),failed=url.searchParams.has('error');
+          let pending=null;
+          try{pending=JSON.parse(sessionStorage.getItem(PENDING_KEY)||localStorage.getItem(PENDING_KEY)||'null');}catch{}
+          try{sessionStorage.removeItem(PENDING_KEY);}catch{}
+          try{localStorage.removeItem(PENDING_KEY);}catch{}
+          for(const key of [RETURN_PARAM,'code','error','error_description'])url.searchParams.delete(key);
+          history.replaceState(null,'',url.pathname+url.search+url.hash);
+          if(failed||!code||code.length>2048||!pending||pending.nonce!==nonce||!/^[-A-Za-z0-9_]{43}$/.test(pending.verifier||'')||!Number.isFinite(pending.started)||Date.now()-pending.started<0||Date.now()-pending.started>600000)throw new Error('Somniel sign-in could not be completed. Open Somniel Login and try again.');
+          await account.exchangeCode(code,pending.verifier);
+        }else await account.restore();
+        user=account.signedIn?await account.getUser():null;
+        if(user){const {accountApi}=await loadModules();try{username=await accountApi.readUsername(account,user.id)||'';}catch{username='';}}
+      }catch(err){user=null;username='';authError=err?.message||'Somniel Login is unavailable right now.';}
+      updateButton();
+    })();
+    return initPromise;
+  }
+  async function render(){
+    statusEl.textContent='';
+    try{
+      const {panel}=await loadModules();
+      const account=await getIdentity();
+      await init();
+      panel.mountSomnielLogin(root,{appName:'your Pheme workspace',compact:true,inlineAccount:true});
+      root.dataset.somnielVersion=panel.VERSION||'';
+      root.dataset.somnielSource='live';
+      if(user){
+        panel.showSomnielAccount(root,{identity:account,user,username,onSignOut:async()=>{
+          try{await account.signOut();}catch{}
+          user=null;username='';updateButton();render();
+        }});
+        return;
+      }
+      if(authError)statusEl.textContent=authError;
+      const box=root.querySelector('#keepSignedIn');
+      if(box){box.checked=keepConsent();box.addEventListener('change',applyKeep);}
+      const available=await account.providers().catch(()=>({}));
+      if(typeof panel.applyProviderAvailability==='function')panel.applyProviderAvailability(root,available);
+      for(const btn of root.querySelectorAll('[data-provider-id]')){
+        btn.addEventListener('click',async()=>{
+          const info=(panel.PROVIDERS||[]).find(p=>p.id===btn.dataset.providerId);
+          const provider=info&&info.auth;
+          if(!provider||btn.disabled||available[provider]!==true)return;
+          try{statusEl.textContent='';applyKeep();await beginOAuth(provider);}
+          catch(err){statusEl.textContent=err?.message||'Sign-in could not be started.';}
+        });
+      }
+    }catch(err){
+      root.innerHTML='';
+      const p=document.createElement('p');
+      p.textContent='Somniel Login could not be loaded. '+(err?.message||'Check your connection and try again.');
+      const link=document.createElement('a');
+      link.href=CALLBACK;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open your Somniel account';
+      const note=document.createElement('p');
+      note.append(link,document.createTextNode(' — Pheme keeps working as before.'));
+      root.append(p,note);
+    }
+  }
+  button.addEventListener('click',()=>{if(!dialog.open)dialog.showModal();render();});
+  document.getElementById('somniel-dialog-close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
+  // Boot only when returning from OAuth or a session already exists, so
+  // signed-out reading makes no canonical-module requests.
+  try{
+    const returning=new URL(location.href).searchParams.has(RETURN_PARAM);
+    const stored=localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY)||(keepConsent()&&localStorage.getItem('somniel.identity.shared.v1'));
+    if(returning||stored)init();
+  }catch{}
+  </script>
 </body>
 </html>

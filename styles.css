@@ -323,3 +323,9 @@ a { color:inherit; }
   .pheme-story-card{break-inside:avoid;}
   .pheme-placeholder{display:block;}
 }
+.somniel-entry{border:0;background:transparent;font:inherit;white-space:nowrap;cursor:pointer;padding:8px 0}
+.somniel-dialog{width:min(690px,calc(100vw - 24px));max-height:calc(100dvh - 36px);background:#e8cda2;color:#26190f;border:4px double #342316;box-shadow:0 20px 100px #150c06af;padding:40px 45px;overflow-y:auto;position:fixed}
+.somniel-dialog::backdrop{background:#170f0bbf;backdrop-filter:blur(3px)}
+.somniel-status{font-size:.85rem;line-height:1.4;margin-top:8px}
+@media (max-width:620px){.somniel-dialog{padding:33px 22px}.somniel-entry{font-size:.83rem}}
+@media print{.somniel-dialog,.somniel-entry{display:none!important}}
