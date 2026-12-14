@@ -8,6 +8,7 @@ android {
  namespace 'com.somniel.pheme.preview'
  compileSdk 35
  defaultConfig { applicationId candidateId; minSdk 26; targetSdk 35; versionCode candidateVersion.toInteger(); versionName "0.1.${candidateVersion}"; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
