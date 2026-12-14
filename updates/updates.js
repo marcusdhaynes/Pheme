@@ -7,6 +7,14 @@
   var GITHUB_REPO = "marcusdhaynes/Pheme";
   var CURRENT_VERSION = "0.0.0"; // no package.json in this repo — version unknown, placeholder
   var DISMISS_KEY = "updates:dismissed:";
+  // Web builds are always current: never check or show updates on plain web.
+  // Native context only: the Android shell serves the bundled app from
+  // https://appassets.androidplatform.net/assets/ (WebViewAssetLoader in
+  // android-preview MainActivity.java).
+  function isNativeContext() {
+    try { return window.location.hostname === "appassets.androidplatform.net"; }
+    catch (e) { return false; }
+  }
 
   function parseSemver(v) { return String(v).replace(/^v/i, "").split(".").map(function (n) { return parseInt(n, 10) || 0; }); }
   function compareSemver(a, b) {
@@ -26,7 +34,7 @@
   function isDismissed(v) { try { return localStorage.getItem(DISMISS_KEY + v) === "1"; } catch (e) { return false; } }
   function dismissVersion(v) { try { localStorage.setItem(DISMISS_KEY + v, "1"); } catch (e) {} }
   function applyUpdate(release) {
-    if (/^https?:$/.test(window.location.protocol)) { window.location.reload(); return; }
+    // Native shell only (check() is gated): hand the release to the OS.
     window.open(release.url, "_blank", "noopener");
   }
 
@@ -71,6 +79,7 @@
   }
 
   function check(onSection) {
+    if (!isNativeContext()) return;
     fetchLatestRelease().then(function (latest) {
       if (!latest) { if (onSection) onSection(null, "error"); return; }
       var newer = compareSemver(latest.version, CURRENT_VERSION) > 0;
