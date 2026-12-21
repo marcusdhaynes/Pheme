@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
             if(f.getCanonicalPath().startsWith(slot.getCanonicalPath()+File.separator)&&f.isFile())
               return resp(mime(path),new FileInputStream(f)); }
           return resp(mime(path),getAssets().open("www"+path));
-        }catch(Exception e){ return new WebResourceResponse("text/plain",null,404,"Not Found",Map.of(),new ByteArrayInputStream(new byte[0])); } }
+        }catch(Exception e){ return new WebResourceResponse("text/plain",null,404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0])); } }
       @Override public void onPageFinished(WebView v,String u){ if(sur.provisional()) scheduleHealth(); }
     });
     boolean tv=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION;

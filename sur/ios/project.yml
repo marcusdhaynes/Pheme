@@ -1,8 +1,16 @@
 name: Pheme
+options: {bundleIdPrefix: com.somniel}
 targets:
   Pheme:
     type: application
     platform: iOS
     deploymentTarget: '16.0'
     sources: [Pheme]
-    settings: {base: {PRODUCT_BUNDLE_IDENTIFIER: com.somniel.pheme, CODE_SIGNING_ALLOWED: NO}}
+    info: {path: Pheme/Info.plist}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.somniel.pheme
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_VERSION: '5.0'
+        TARGETED_DEVICE_FAMILY: '1,2'
+        GENERATE_INFOPLIST_FILE: NO

@@ -28,6 +28,29 @@ struct SurUpdater {
  // State in UserDefaults (installId, buildNumber, etag, backoffUntil, quarantine).
  // Full port mirrors shared/engine.mjs; CI (macos runner, unsigned) is first compile.
 }
-enum SurCanonical { static func encode(_ v:Any)->Data? {
-  // Sorted keys, safe ints, same escaping as shared/sur.mjs - implement + vector-test in CI
-  return nil } } // TODO before ship: do not ship nil canonical
+enum SurCanonical {
+ static func encode(_ v:Any)->Data? { str(v)?.data(using:.utf8) }
+ static func str(_ v:Any)->String? {
+  if v is NSNull { return "null" }
+  if let n=v as? NSNumber {
+    if CFGetTypeID(n)==CFBooleanGetTypeID() { return n.boolValue ? "true" : "false" }
+    let d=n.doubleValue; guard d==d.rounded(), abs(d)<9007199254740992 else { return nil }
+    return String(n.int64Value) }
+  if let s=v as? String {
+    var o="\""
+    for c in s.unicodeScalars { switch c {
+      case "\"": o+="\\\""
+      case "\\": o+="\\\\"
+      case "\u{8}": o+="\\b"
+      case "\u{c}": o+="\\f"
+      case "\n": o+="\\n"
+      case "\r": o+="\\r"
+      case "\t": o+="\\t"
+      default: o += c.value<0x20 ? String(format:"\\u%04x",c.value) : String(c) } }
+    return o+"\"" }
+  if let a=v as? [Any] { let x=a.compactMap(str); return x.count==a.count ? "["+x.joined(separator:",")+"]" : nil }
+  if let m=v as? [String:Any] {
+    var x:[String]=[]
+    for k in m.keys.sorted() { guard let a=str(k), let b=str(m[k]!) else { return nil }; x.append(a+":"+b) }
+    return "{"+x.joined(separator:",")+"}" }
+  return nil } }
