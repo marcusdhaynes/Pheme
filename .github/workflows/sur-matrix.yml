@@ -1,67 +1,61 @@
 name: SUR containers
-
 on:
   push:
     branches: [sur-containers]
-  pull_request:
-    branches: [main]
-    paths:
-      - 'sur/**'
-      - '.github/workflows/sur-matrix.yml'
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: sur-containers-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  discover:
+  bundle:
     runs-on: ubuntu-24.04
-    outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
-      - id: matrix
-        shell: bash
-        run: |
-          set -euo pipefail
-          dirs=$(find sur -mindepth 2 -maxdepth 2 -name Containerfile -printf '%h\n' | sort)
-          test -n "$dirs"
-          matrix=$(printf '%s\n' "$dirs" | jq -Rsc 'split("\n") | map(select(length > 0) | {name: (split("/") | last), context: .})')
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "Discovered: $matrix"
-
-  build:
-    needs: discover
+      - run: bash sur/build-bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sur-bundle
+          path: sur/dist/sur-bundle.tar.gz
+  android:
+    needs: bundle
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: sur-bundle, path: sur/dist}
+      - run: bash sur/android/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sur-android-apk
+          path: sur/android/app/build/outputs/apk/release/*.apk
+  desktop:
+    needs: bundle
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.discover.outputs.matrix) }}
+        include:
+          - {os: ubuntu-24.04, artifact: sur-linux}
+          - {os: macos-14, artifact: sur-macos}
+          - {os: windows-2022, artifact: sur-windows}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install podman
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman
-          podman --version
-      - name: Build ${{ matrix.name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          podman build -t "sur-${{ matrix.name }}:ci" -f "${{ matrix.context }}/Containerfile" "${{ matrix.context }}"
-      - name: Smoke ${{ matrix.name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          ctx="${{ matrix.context }}"
-          if [ -f "$ctx/smoke.sh" ]; then
-            echo "Running $ctx/smoke.sh in sur-${{ matrix.name }}:ci"
-            podman run --rm -v "$PWD/$ctx:/smoke:ro,Z" --entrypoint /bin/sh "sur-${{ matrix.name }}:ci" /smoke/smoke.sh
-          else
-            echo "No smoke.sh in $ctx; checking image exists"
-            podman image exists "sur-${{ matrix.name }}:ci"
-          fi
+      - uses: actions/download-artifact@v4
+        with: {name: sur-bundle, path: sur/dist}
+      - shell: bash
+        run: bash sur/desktop/build-desktop.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: sur/desktop/dist/*
+  ios-unsigned:
+    needs: bundle
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: sur-bundle, path: sur/dist}
+      - run: bash sur/ios/build-unsigned.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sur-ios-unsigned
+          path: sur/ios/build/*.ipa
