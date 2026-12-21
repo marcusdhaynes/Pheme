@@ -1,11 +1,25 @@
-plugins{id 'com.android.application'}
-android{namespace 'com.somniel.pheme';compileSdk 35
- defaultConfig{applicationId 'com.somniel.pheme.android';minSdk 26;targetSdk 35;versionCode (project.findProperty('surVersionCode')?:'1').toInteger();versionName '1.0.0'
-  // CI stamps these from bundled-release.json (build-bundle.mjs output)
-  buildConfigField 'String','BUNDLED_RELEASE_ID','"'+(project.findProperty('bundledReleaseId')?:'')+'"'
-  buildConfigField 'int','BUNDLED_BUILD',(project.findProperty('bundledBuild')?:'0')}
- buildTypes{release{minifyEnabled false}}
- buildFeatures{buildConfig true}
- compileOptions{sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}}
-// NOTE: applicationId/package identity must match existing signed Pheme APK before
-// any upgrade install - coordinator verifies against repo; never rotate keystore.
+plugins { id 'com.android.application' }
+
+def surVersionCode = (project.findProperty('surVersionCode') ?: '1').toString().toInteger()
+def bundledReleaseId = (project.findProperty('bundledReleaseId') ?: '').toString()
+def bundledBuild = (project.findProperty('bundledBuild') ?: '0').toString()
+
+android {
+    namespace 'com.somniel.pheme'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.somniel.pheme.android'
+        minSdk 26
+        targetSdk 35
+        versionCode surVersionCode
+        versionName '1.0.0'
+        buildConfigField 'String', 'BUNDLED_RELEASE_ID', '"' + bundledReleaseId + '"'
+        buildConfigField 'int', 'BUNDLED_BUILD', bundledBuild
+    }
+    buildTypes { release { minifyEnabled false } }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
