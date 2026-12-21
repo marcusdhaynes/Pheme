@@ -34,6 +34,9 @@ rm -rf "$D"; ls -l sur/desktop/dist/
 # Zip entry names use '/' on every OS (zipfile), Windows included.
 if python3 -c "import zipfile" >/dev/null 2>&1; then PY=python3; else PY=python; fi
 echo "verify python: $PY"; "$PY" --version
+# Git Bash (MSYS2) rewrites args starting with '/' to C:/Program Files/Git/...
+# when calling native python.exe, mangling the verify regexes on Windows.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 "$PY" sur/tools/verify-artifact.py zip "$D.zip" \
   --require '/pheme-sur(\.exe)?$' \
   --require '/bundled/index\.html$' \
