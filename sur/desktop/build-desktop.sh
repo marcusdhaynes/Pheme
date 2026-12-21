@@ -27,3 +27,18 @@ cp "$EXE" "$D/"; cp -R sur/desktop-tauri/bundled "$D/bundled"
 printf 'Pheme SUR container, unsigned CI build. Universal bundle bundled/; signed updates inside container.\n' > "$D/README.txt"
 python3 -c "import shutil,sys;shutil.make_archive(sys.argv[1],'zip','sur/desktop/dist',sys.argv[2])" "$D" "$(basename $D)" || python -c "import shutil,sys;shutil.make_archive(sys.argv[1],'zip','sur/desktop/dist',sys.argv[2])" "$D" "$(basename $D)"
 rm -rf "$D"; ls -l sur/desktop/dist/
+# --- Artifact verification: green CI must mean the app is IN the zip. ---
+# Zip entry names use '/' on every OS (zipfile), Windows included.
+if python3 --version >/dev/null 2>&1; then PY=python3; else PY=python; fi
+"$PY" sur/tools/verify-artifact.py zip "$D.zip" \
+  --require '/pheme-sur(\.exe)?$' \
+  --require '/bundled/index\.html$' \
+  --require '/bundled/app\.js$' \
+  --require '/bundled/styles\.css$' \
+  --require '/bundled/news-engine\.js$' \
+  --require '/bundled/bundled-release\.json$' \
+  --require '/bundled/data/[^/]+\.json$' \
+  --require '/bundled/updates/updates\.js$' \
+  --forbid 'stories\.json$' \
+  --forbid '/bundled/sw\.js$' \
+  --forbid '/bundled/news/'
