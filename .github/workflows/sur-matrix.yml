@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-24.04, artifact: sur-linux}
-          - {os: macos-14, artifact: sur-macos}
+          - {os: macos-latest, artifact: sur-macos}
           - {os: windows-2022, artifact: sur-windows}
     runs-on: ${{ matrix.os }}
     steps:
@@ -49,7 +49,7 @@ jobs:
           path: sur/desktop/dist/*
   ios-unsigned:
     needs: bundle
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
