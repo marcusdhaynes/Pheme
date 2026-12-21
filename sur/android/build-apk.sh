@@ -2,7 +2,8 @@
 set -uo pipefail
 exec > >(tee /tmp/sur-android.log) 2>&1
 set -ex
-trap 'c=$?; sleep 1; if [ $c -ne 0 ]; then python3 -c "import pathlib; t=pathlib.Path(\'/tmp/sur-android.log\').read_text(errors=\'ignore\'); i=t.find(\'* What went wrong:\'); seg=t[i:i+1800] if i>=0 else t[-1800:]; print(\'::error::\'+seg.replace(\'%\',\'%25\').replace(chr(13),\'\').replace(chr(10),\'%0A\'))"; fi' EXIT
+on_exit(){ c=$?; sleep 1; if [ $c -ne 0 ]; then python3 -c "import pathlib; t=pathlib.Path('/tmp/sur-android.log').read_text(errors='ignore'); i=t.find('* What went wrong:'); seg=t[i:i+1800] if i>=0 else t[-1800:]; print('::error::'+seg.replace('%','%25').replace(chr(13),'').replace(chr(10),'%0A'))"; fi; }
+trap on_exit EXIT
 cd "$(dirname "$0")/../.."
 [ -n "${JAVA_HOME_17_X64:-}" ] && export JAVA_HOME="$JAVA_HOME_17_X64" && export PATH="$JAVA_HOME/bin:$PATH"
 java -version
