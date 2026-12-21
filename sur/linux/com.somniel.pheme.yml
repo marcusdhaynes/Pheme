@@ -1,0 +1,11 @@
+app-id: com.somniel.pheme
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: pheme
+finish-args: [--share=network, --socket=wayland, --socket=fallback-x11, --device=dri]
+modules:
+  - name: pheme
+    buildsystem: simple
+    build-commands: [install -Dm755 pheme /app/bin/pheme]
+    sources: [{type: file, path: pheme}] # CI-produced Tauri binary
