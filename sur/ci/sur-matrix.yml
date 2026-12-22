@@ -39,7 +39,7 @@ jobs:
           BLD=$(python3 -c "import json;print(json.load(open('dist/sur/bundled-release.json'))['buildNumber'])")
           gradle -p sur/android assembleRelease -PsurVersionCode=$(git rev-list --count HEAD) --no-daemon -PbundledReleaseId=$RID -PbundledBuild=$BLD
       - uses: actions/upload-artifact@v4
-        with: {name: pheme-android-unsigned, path: 'sur/android/app/build/outputs/**/*.apk'}
+        with: {name: sur-android-apk, path: 'sur/dist/android/*.apk'}
   desktop:
     needs: bundle
     strategy:

@@ -58,16 +58,54 @@ else
 fi
 ls -l "$APK"
 echo "VERIFY OK: $APK identity com.somniel.pheme.android"
-# --- Signed container: existing permanent keystore, only if CI secrets mapped in workflow env ---
-if [ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ] && [ -f .github/signing/pheme-release.p12.enc.b64 ]; then
-  TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-  base64 --decode ".github/signing/pheme-release.p12.enc.b64" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:KEYSTORE_PASSWORD > "$RUNNER_TEMP/release.p12"
-  "$TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/aligned.apk"
-  OUT="sur/android/app/build/outputs/apk/release/Pheme-SUR-signed.apk"
-  "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$OUT" "$RUNNER_TEMP/aligned.apk"
-  "$TOOLS/apksigner" verify --verbose --print-certs "$OUT" | tee "$RUNNER_TEMP/certs.txt"
-  [ -z "${CERT_SHA256:-}" ] || grep -qi "certificate SHA-256 digest: $CERT_SHA256" "$RUNNER_TEMP/certs.txt"
-  sha256sum "$OUT"; ls -l "$OUT"; echo "SIGNED OK: $OUT"
+
+# --- Signed, installable APK: FAIL CLOSED. ---
+# Diagnosis 2026-12-22: assembleRelease with no signingConfig emits
+# app-release-unsigned.apk; Android refuses to install an unsigned APK on a
+# fresh device (no existing install involved). Structure was fine
+# (manifest/dex/assets verified above), minSdk 26, no native libs/ABI splits.
+# So: sign with the app's existing permanent keystore, verify v2+v3 with
+# apksigner --verbose, and publish ONLY the signed .apk. If the keystore or
+# secrets are not provisioned, CI goes red here instead of shipping an
+# uninstallable "unsigned" asset.
+TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+[ -x "$TOOLS/apksigner" ] && [ -x export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+"$TOOLS/zipalign" ] || { echo "::error::apksigner/zipalign not found in $TOOLS"; exit 1; }
+KS="${RUNNER_TEMP:-/tmp}/release.p12"
+if [ -n "${KEYSTORE_B64:-}" ]; then
+  printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
+elif [ -f ".github/signing/pheme-release.p12.enc.b64" ] && [ -n "${KEYSTORE_PASSWORD:-}" ]; then
+  base64 --decode ".github/signing/pheme-release.p12.enc.b64" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:KEYSTORE_PASSWORD > "$KS"
 else
-  echo "UNSIGNED: signing secrets not mapped in workflow env (browser workflow edit needed)"
+  echo "::error::No signing keystore provisioned for Pheme: set secrets PHEME_ANDROID_KEYSTORE_B64 (or commit .github/signing/pheme-release.p12.enc.b64) plus PHEME_ANDROID_STORE_PASSWORD / PHEME_ANDROID_KEY_ALIAS / PHEME_ANDROID_KEY_PASSWORD. Refusing to ship an unsigned, uninstallable APK."
+  exit 1
 fi
+[ -n "${KEYSTORE_PASSWORD:-}" ] && [ -n "${KEY_ALIAS:-}" ] || { echo "::error::KEYSTORE_PASSWORD/KEY_ALIAS env not mapped in workflow (see sur/ci/sur-matrix.yml)"; exit 1; }
+"$TOOLS/zipalign" -f -p 4 "$APK" "${RUNNER_TEMP:-/tmp}/aligned.apk"
+mkdir -p sur/dist/android
+OUT="sur/dist/android/Pheme-sur-v0.1.0-android.apk"
+"$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass env:KEYSTORE_PASSWORD --key-pass "env:KEY_PASSWORD" \
+  --v1-signing-enabled false --v2-signing-enabled true \
+  --v3-signing-enabled true --v4-signing-enabled false \
+  --out "$OUT" "${RUNNER_TEMP:-/tmp}/aligned.apk"
+rm -f "$KS"
+# Verbose verify is the gate: signature schemes + cert, asserted, not eyeballed.
+"$TOOLS/apksigner" verify --verbose --print-certs "$OUT" | tee "${RUNNER_TEMP:-/tmp}/certs.txt"
+grep -q "Verified using v2 scheme.*: true" "${RUNNER_TEMP:-/tmp}/certs.txt" || { echo "::error::APK not v2-signed"; exit 1; }
+grep -q "Verified using v3 scheme.*: true" "${RUNNER_TEMP:-/tmp}/certs.txt" || { echo "::error::APK not v3-signed"; exit 1; }
+if [ -n "${CERT_SHA256:-}" ]; then
+  grep -qi "certificate SHA-256 digest: $CERT_SHA256" "${RUNNER_TEMP:-/tmp}/certs.txt" \
+    || { echo "::error::Signing cert does not match vars.PHEME_ANDROID_CERT_SHA256"; exit 1; }
+else
+  echo "WARNING: CERT_SHA256 not set; cert printed above is UNPINNED (set vars.PHEME_ANDROID_CERT_SHA256)"
+fi
+# Badging gate: package/minSdk/version/native-code from the signed APK itself.
+if [ -n "${AAPT:-}" ] && [ -x "$AAPT" ]; then
+  BADGING=$("$AAPT" dump badging "$OUT"); sed -n '1,8p' <<<"$BADGING"
+  grep -q "sdkVersion:'26'" <<<"$BADGING" || { echo "::error::minSdk is not 26"; exit 1; }
+fi
+# Only the signed APK may leave this job: remove the unsigned original so no
+# artifact glob or publisher can ever pick it up again.
+rm -f sur/android/app/build/outputs/apk/release/*.apk
+ls -l "$OUT"; sha256sum "$OUT"; echo "SIGNED OK: $OUT"
