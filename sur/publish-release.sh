@@ -122,13 +122,18 @@ if [ "$MODE" = "rebuild" ]; then
   done
   [ -n "$RUN_ID" ] || { echo "error: dispatched run never appeared" >&2; exit 1; }
   echo "waiting for run $RUN_ID"
-  gh run watch "$RUN_ID" --repo "$REPO" --exit-status --interval 20
+  # SUR-REPUBLISH-FIX: optional macOS/iOS may fail without blocking.
+  gh run watch "$RUN_ID" --repo "$REPO" --interval 20 || true
   MODE="run"
 fi
 if [ "$MODE" = "latest" ]; then
   RUN_ID="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$TARGET" \
     --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
-  [ -n "$RUN_ID" ] || { echo "error: no successful $WORKFLOW run on $TARGET" >&2; exit 1; }
+  if [ -z "$RUN_ID" ]; then
+    RUN_ID="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$TARGET" \
+      --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  fi
+  [ -n "$RUN_ID" ] || { echo "error: no completed $WORKFLOW run on $TARGET" >&2; exit 1; }
   echo "latest successful run: $RUN_ID"
   MODE="run"
 fi
@@ -215,6 +220,25 @@ for entry in "${entries[@]}"; do
   echo "asset: $(basename "$dest")"
 done
 [ "${#ASSETS[@]}" -gt 0 ] || { echo "error: nothing to publish" >&2; exit 1; }
+
+# --- required-assets + installability gates (SUR-REPUBLISH-FIX) ---
+have_android=0; have_windows=0; have_bundle=0
+for dest in "${ASSETS[@]}"; do
+  case "$(basename "$dest")" in
+    *-android.apk) have_android=1 ;;
+    *-windows*.exe) have_windows=1 ;;
+    *-bundle.tar.gz|*-bundle.zip) have_bundle=1 ;;
+    *-android-unsigned.apk|*-android.apk.zip)
+      echo "error: refusing unsigned/zipped Android asset: $dest" >&2; exit 1;;
+    *-windows*.zip)
+      echo "error: refusing zipped Windows asset (single .exe required): $dest" >&2; exit 1;;
+  esac
+done
+[ "$SIGNED_ANDROID" = "1" ] || { echo "error: signed_android required" >&2; exit 1; }
+[ "$have_android" = "1" ] || { echo "error: required signed Android APK missing" >&2; exit 1; }
+[ "$have_windows" = "1" ] || { echo "error: required single Windows .exe missing" >&2; exit 1; }
+[ "$have_bundle" = "1" ] || { echo "error: required universal bundle missing" >&2; exit 1; }
+echo "required assets present; macOS/iOS optional"
 
 # --- checksums + notes --------------------------------------------------------
 (cd "$OUT_DIR" && sha256sum -- "${ASSETS[@]##*/}" > SHA256SUMS && sha256sum -c SHA256SUMS)

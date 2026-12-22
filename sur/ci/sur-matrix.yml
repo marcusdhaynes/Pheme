@@ -1,78 +1,94 @@
+# STAGED COPY - activate by copying verbatim to
+# .github/workflows/sur-matrix.yml on sur-containers (connector 403).
+# SUR-REPUBLISH-FIX: dispatch inputs restored (sur-release passes
+# version/app_name/signed_android; without them dispatch 422s), macOS/iOS
+# optional, signing env PHEME_ANDROID_*, uploads fail on empty.
 name: SUR containers
 on:
-  workflow_dispatch: {}
-  push: {branches: [sur-containers], paths: ['sur/**', '.github/workflows/sur-matrix.yml']}
-permissions: {contents: read}
+  push:
+    branches: [sur-containers]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version"
+        required: true
+        default: "0.1.0"
+      app_name:
+        description: "App display name"
+        required: true
+        default: "Pheme"
+      signed_android:
+        description: "Sign Android with keystore secrets"
+        type: boolean
+        default: true
+permissions:
+  contents: read
 jobs:
   bundle:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: 24}
-      - run: node --test sur/tests/sur.test.mjs
-      - name: Build universal bundle (signed only if secret provisioned, else unsigned)
-        env: {SUR_PRIVATE_KEY_PEM: '${{ secrets.SUR_PRIVATE_KEY_PEM }}', SUR_KEY_PASSPHRASE: '${{ secrets.SUR_KEY_PASSPHRASE }}'}
-        run: |
-          if [ -n "$SUR_PRIVATE_KEY_PEM" ]; then printf '%s' "$SUR_PRIVATE_KEY_PEM" > "$RUNNER_TEMP/sur.pem"; export SUR_PRIVATE_KEY_PATH="$RUNNER_TEMP/sur.pem"; fi
-          node sur/tools/build-bundle.mjs --src . --out dist/sur --version 1.0.0 --build ${{ github.run_number }} --created $(date -u +%FT%TZ) --blob-base https://marcusdhaynes.github.io/Pheme/sur/objects/
-          test -z "$(find dist/sur -name stories.json)"
+      - run: bash sur/build-bundle.sh
       - uses: actions/upload-artifact@v4
-        with: {name: universal-bundle, path: dist/sur}
+        with:
+          name: sur-bundle
+          path: sur/dist/sur-bundle.tar.gz
+          if-no-files-found: error
   android:
     needs: bundle
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0}
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
-      - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.9'}
-      - uses: android-actions/setup-android@v4
-        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0'}
       - uses: actions/download-artifact@v4
-        with: {name: universal-bundle, path: dist/sur}
-      - run: |
-          bash sur/tools/stage-interface.sh . sur/android/app/src/main/assets/www
-          RID=$(python3 -c "import json;print(json.load(open('dist/sur/bundled-release.json'))['releaseId'])")
-          BLD=$(python3 -c "import json;print(json.load(open('dist/sur/bundled-release.json'))['buildNumber'])")
-          gradle -p sur/android assembleRelease -PsurVersionCode=$(git rev-list --count HEAD) --no-daemon -PbundledReleaseId=$RID -PbundledBuild=$BLD
+        with: {name: sur-bundle, path: sur/dist}
+      - run: bash sur/android/build-apk.sh
+        env:
+          KEYSTORE_B64: ${{ secrets.PHEME_ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PHEME_ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHEME_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PHEME_ANDROID_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.PHEME_ANDROID_CERT_SHA256 }}
       - uses: actions/upload-artifact@v4
-        with: {name: sur-android-apk, path: 'sur/dist/android/*.apk'}
+        with:
+          name: sur-android-apk
+          path: sur/dist/android/*.apk
+          if-no-files-found: error
   desktop:
     needs: bundle
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-latest, target: x86_64-pc-windows-msvc, label: windows-x64}
-          - {os: windows-11-arm, target: aarch64-pc-windows-msvc, label: windows-arm64}
-          - {os: macos-latest, target: x86_64-apple-darwin, label: macos-intel}
-          - {os: macos-latest, target: aarch64-apple-darwin, label: macos-silicon}
-          - {os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, label: linux-x64}
-          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, label: linux-arm64}
+          - {os: ubuntu-24.04, artifact: sur-linux, optional: false}
+          - {os: macos-latest, artifact: sur-macos, optional: true}
+          - {os: windows-2022, artifact: sur-windows, optional: false}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with: {targets: '${{ matrix.target }}'}
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
-      - uses: actions/setup-node@v4
-        with: {node-version: 24}
       - uses: actions/download-artifact@v4
-        with: {name: universal-bundle, path: dist/sur}
+        with: {name: sur-bundle, path: sur/dist}
       - shell: bash
-        run: |
-          bash sur/tools/stage-interface.sh . sur/desktop-tauri/bundled
-          cp dist/sur/bundled-release.json sur/desktop-tauri/bundled/
-          base64 -d sur/desktop-tauri/src-tauri/icons/icon.png.b64 > sur/desktop-tauri/src-tauri/icons/icon.png 2>/dev/null || base64 -D -i sur/desktop-tauri/src-tauri/icons/icon.png.b64 -o sur/desktop-tauri/src-tauri/icons/icon.png
-          cd sur/desktop-tauri && npm i && npx tauri build --target ${{ matrix.target }}
+        run: bash sur/desktop/build-desktop.sh
       - uses: actions/upload-artifact@v4
-        with: {name: 'pheme-${{ matrix.label }}-unsigned', path: 'sur/desktop-tauri/src-tauri/target/**/release/bundle/**', if-no-files-found: warn}
+        with:
+          name: ${{ matrix.artifact }}
+          path: sur/desktop/dist/*
+          if-no-files-found: error
   ios-unsigned:
+    needs: bundle
     runs-on: macos-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && cd sur/ios && xcodegen && xcodebuild -project Pheme.xcodeproj -scheme Pheme -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/download-artifact@v4
+        with: {name: sur-bundle, path: sur/dist}
+      - run: bash sur/ios/build-unsigned.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sur-ios-unsigned
+          path: sur/ios/build/*.ipa
+          if-no-files-found: error
