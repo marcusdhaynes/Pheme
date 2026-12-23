@@ -1,0 +1,27 @@
+name: PHEME v2 disposable publisher fixture
+on:
+  push:
+    branches: [verify/pheme-content-v2-publisher]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.ref == 'refs/heads/verify/pheme-content-v2-publisher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact legacy pointer and fixture-only publisher
+        env:
+          PHEME_TEST_SOURCE: .
+          PHEME_TEST_LEGACY: sur
+        run: |
+          set -euo pipefail
+          test "$(sha256sum sur/stable.json | cut -d' ' -f1)" = 107a851043e8bfc5c3958ea0cb957476f57eabc67a29d00827fffcb3a9422532
+          node --test scripts/pheme-content-v2.test.mjs
+          git diff --exit-code -- sur
+          test ! -e sur-v2
