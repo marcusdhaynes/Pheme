@@ -41,10 +41,7 @@ jobs:
           mkdir -p dist/news
           cp index.html styles.css app.js news-engine.js sw.js icon.svg manifest.webmanifest dist/
           cp news/stories.json dist/news/stories.json
-          mkdir -p dist/sur/objects
-          cp sur/stable.json dist/sur/stable.json
-          cp sur/objects/* dist/sur/objects/
-          test -s dist/sur/stable.json
+          node scripts/stage-sur-pages.mjs sur dist
           build_id=$(git rev-parse HEAD)
           [[ "$build_id" =~ ^[0-9a-f]{40}$ ]]
           sed -i "s/SOMNIEL_SHELL_BUILD/$build_id/" dist/sw.js
