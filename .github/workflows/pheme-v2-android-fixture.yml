@@ -22,13 +22,23 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pheme-v2-classes"
           javac --release 17 -d "$RUNNER_TEMP/pheme-v2-classes" sur/android/app/src/main/java/com/somniel/pheme/SurChannel.java sur/tests/SurChannelFixture.java
           java -cp "$RUNNER_TEMP/pheme-v2-classes" com.somniel.pheme.SurChannelFixture
+      - name: Set up Android SDK tools and exact platform
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Compile actual Android updater with legacy then disposable v2 public pin
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          command -v sdkmanager
+          sdkmanager --version
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK setup must supply a root}}"
+          test -s "$sdk_root/platforms/android-35/android.jar"
+          test -x "$sdk_root/build-tools/35.0.0/aapt2"
+          gradle --version
           gradle -p sur/android :app:compileDebugJavaWithJavac --no-daemon
           # Disposable private fixture exists only in the pipeline; no
           # production material or signing/installer/publication.
