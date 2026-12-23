@@ -39,18 +39,29 @@ cp "$base/sur/android/app/build/outputs/apk/debug/app-debug.apk" "$out/legacy.ap
 gradle -p "$base/sur/android" :app:assembleDebug --no-daemon -PsurVersionCode=101 -PbundledReleaseId=fixture-factory -PbundledBuild=0 -PsurV2Enabled=true "-PsurV2PublicKeyB64=$pin"
 cp "$base/sur/android/app/build/outputs/apk/debug/app-debug.apk" "$out/v2.apk"
 sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"; tools="$sdk_root/build-tools/35.0.0"
+# AGP's debug APK may include only a subset of signature schemes. Use
+# an explicit fresh disposable test key, not the project's release signer.
+ks="$out/disposable-fixture.p12"
+export FIXTURE_APK_PASS='disposable-pheme-fixture-only'
+keytool -genkeypair -keystore "$ks" -storetype PKCS12 -storepass "$FIXTURE_APK_PASS" -keypass "$FIXTURE_APK_PASS" -alias disposable-fixture -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=PHEME disposable emulator fixture'
+trap 'rm -f "$ks"' EXIT
 for name in legacy v2; do
  apk="$out/$name.apk"
- "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/$name.cert"
+ mv "$apk" "$out/$name.original-debug.apk"
+ "$tools/zipalign" -f -p 4 "$out/$name.original-debug.apk" "$out/$name.aligned.apk"
+ "$tools/apksigner" sign --ks "$ks" --ks-key-alias disposable-fixture --ks-pass env:FIXTURE_APK_PASS --key-pass env:FIXTURE_APK_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$apk" "$out/$name.aligned.apk"
+ "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$out/$name.cert"
  "$tools/aapt" dump badging "$apk" > "$out/$name.badging"
  grep "^package: name='com.somniel.pheme.android'" "$out/$name.badging"
- grep -q 'Verified using v2 scheme.*: true' "$out/$name.cert"
- grep -q 'Verified using v3 scheme.*: true' "$out/$name.cert"
- grep -q 'application-debuggable' "$out/$name.badging"
+ grep 'Verified using v2 scheme.*: true' "$out/$name.cert"
+ grep 'Verified using v3 scheme.*: true' "$out/$name.cert"
+ grep 'application-debuggable' "$out/$name.badging"
  "$tools/zipalign" -c -p 4 "$apk"
  unzip -l "$apk" | grep 'assets/www/index.html'
  sha256sum "$apk"
 done
+rm -f "$ks"
+trap - EXIT
 grep -q "versionCode='100'" "$out/legacy.badging"
 grep -q "versionCode='101'" "$out/v2.badging"
 legacy=$(grep -m1 'certificate SHA-256 digest:' "$out/legacy.cert")
