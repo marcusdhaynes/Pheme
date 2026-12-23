@@ -24,30 +24,54 @@ public final class SurUpdater {
   static final String PUBLIC_KEY_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA0fCB3qZud+CflzAu+VH17+TOp1UrrFOyNGmkoZ/ItM9VtG+VlQ0r2mcIgtsjUJslwfSAM+UXjkCVZmDCjR/wA==";
   static final long THROTTLE = 6L*3600_000, METERED_MAX = 2L<<20, HARD_MAX = 25L<<20;
   private final Context ctx; private final SharedPreferences p; private final File root;
+  private volatile String bootSlotId, bootPendingId;
+  private volatile File bootSlot;
   public SurUpdater(Context c){ ctx=c; p=c.getSharedPreferences("sur",0);
     root=new File(c.getFilesDir(),"sur"); new File(root,"objects").mkdirs(); new File(root,"slots").mkdirs();
     if(!p.contains("installId")) p.edit().putString("installId",UUID.randomUUID().toString())
-      .putString("current",BuildConfig.BUNDLED_RELEASE_ID).putInt("buildNumber",BuildConfig.BUNDLED_BUILD).apply(); }
+      .putString("current",BuildConfig.BUNDLED_RELEASE_ID).putInt("buildNumber",BuildConfig.BUNDLED_BUILD).apply();
+    bootSlotId=p.getString("current",""); bootSlot=completedSlot(bootSlotId); }
 
-  public File activeSlot(){ String id=p.getString(p.contains("provisional")?"provisional":"current","");
-    File s=new File(new File(root,"slots"),id); return new File(s,".complete").exists()?s:null; }
+  private File completedSlot(String id){
+    File s=new File(new File(root,"slots"),id); return new File(s,".complete").isFile()?s:null;
+  }
+  public File activeSlot(){ return bootSlot; }
   public long healthTimeoutMs(){ return p.getLong("healthTimeoutMs",8000); }
-  public boolean provisional(){ return p.contains("provisional"); }
-  /** Call once per boot. Second provisional boot without health = crash -> rollback. */
-  public void onBoot(){ if(provisional()){ if(p.getBoolean("provisionalBooted",false)) rollback();
-      else p.edit().putBoolean("provisionalBooted",true).apply(); } }
-  public void healthOk(){ if(provisional()) p.edit().putString("current",p.getString("provisional",""))
-      .putInt("buildNumber",p.getInt("pendingBuild",0)).remove("provisional").remove("provisionalBooted").apply(); }
-  public void rollback(){ String bad=p.getString("provisional","");
+  private boolean pending(){ return p.contains("provisional"); }
+  // Only the release actually selected at boot can be health-confirmed.
+  public boolean provisional(){ String id=bootPendingId; return id!=null&&id.equals(bootSlotId)&&id.equals(p.getString("provisional","")); }
+  public void onBoot(){
+    bootPendingId=null; bootSlotId=p.getString("current",""); bootSlot=completedSlot(bootSlotId);
+    if(pending()){
+      String id=p.getString("provisional",""); File slot=completedSlot(id);
+      if(slot==null||p.getBoolean("provisionalBooted",false)){ rollbackPending(id); return; }
+      bootSlotId=id; bootSlot=slot; bootPendingId=id;
+      p.edit().putBoolean("provisionalBooted",true).apply();
+    }
+  }
+  public void healthOk(){
+    String id=bootPendingId;
+    if(id!=null&&provisional()){
+      p.edit().putString("current",id).putInt("buildNumber",p.getInt("pendingBuild",0))
+       .remove("provisional").remove("provisionalBooted").apply();
+      bootPendingId=null;
+    }
+  }
+  public void rollback(){ if(provisional()) rollbackPending(bootPendingId); }
+  private void rollbackPending(String bad){
+    if(!bad.equals(p.getString("provisional","")))return;
     Set<String> q=new HashSet<>(p.getStringSet("quarantine",Collections.emptySet())); if(!bad.isEmpty())q.add(bad);
-    p.edit().putStringSet("quarantine",q).remove("provisional").remove("provisionalBooted").remove("etag").apply(); }
+    p.edit().putStringSet("quarantine",q).remove("provisional").remove("provisionalBooted").remove("etag").apply();
+    bootPendingId=null; bootSlotId=p.getString("current",""); bootSlot=completedSlot(bootSlotId);
+  }
 
   public void checkAsync(){ new Thread(()->{ try{check();}catch(Exception e){fail();} },"sur").start(); }
   void fail(){ int n=p.getInt("failures",0)+1;
     p.edit().putInt("failures",n).putLong("backoffUntil",
       System.currentTimeMillis()+Math.min(THROTTLE,60_000L<<(Math.min(n-1,10)))).apply(); }
 
-  public String check() throws Exception {
+  public synchronized String check() throws Exception {
+    if(pending()) return "pending-boot";
     long now=System.currentTimeMillis();
     if(now-p.getLong("lastCheck",0)<THROTTLE) return "throttled";
     if(now<p.getLong("backoffUntil",0)) return "backoff";
