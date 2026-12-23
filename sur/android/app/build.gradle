@@ -3,6 +3,13 @@ plugins { id 'com.android.application' }
 def surVersionCode = (project.findProperty('surVersionCode') ?: '1').toString().toInteger()
 def bundledReleaseId = (project.findProperty('bundledReleaseId') ?: '').toString()
 def bundledBuild = (project.findProperty('bundledBuild') ?: '0').toString()
+// No production v2 key is bundled. Explicit opt-in requires a reviewed public pin.
+def v2Enabled = (project.findProperty('surV2Enabled') ?: 'false').toString()
+def v2Pin = (project.findProperty('surV2PublicKeyB64') ?: '').toString()
+if (!(v2Enabled in ['true', 'false'])) throw new GradleException('Invalid surV2Enabled')
+if (v2Enabled == 'true' && !(v2Pin ==~ /[A-Za-z0-9+\/]{122}==/)) throw new GradleException('PHEME v2 requires explicit P-256 public SPKI pin')
+if (v2Enabled == 'true' && v2Pin == 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA0fCB3qZud+CflzAu+VH17+TOp1UrrFOyNGmkoZ/ItM9VtG+VlQ0r2mcIgtsjUJslwfSAM+UXjkCVZmDCjR/wA==') throw new GradleException('Legacy shared content pin is forbidden for v2')
+if (v2Enabled == 'false' && v2Pin) throw new GradleException('Unexpected pin without explicit v2 enablement')
 
 android {
     namespace 'com.somniel.pheme'
@@ -15,6 +22,8 @@ android {
         versionName '1.0.0'
         buildConfigField 'String', 'BUNDLED_RELEASE_ID', '"' + bundledReleaseId + '"'
         buildConfigField 'int', 'BUNDLED_BUILD', bundledBuild
+        buildConfigField 'boolean', 'SUR_V2_ENABLED', v2Enabled
+        buildConfigField 'String', 'SUR_V2_PUBLIC_KEY_B64', '"' + v2Pin + '"'
     }
     buildTypes { release { minifyEnabled false } }
     buildFeatures { buildConfig true }
@@ -23,3 +32,4 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+

@@ -1,0 +1,36 @@
+name: PHEME v2 disposable Android channel fixture
+on:
+  push:
+    branches: [verify/pheme-content-v2-android-config]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  channel:
+    if: github.ref == 'refs/heads/verify/pheme-content-v2-android-config'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile and run isolated Java channel and signature fixture
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pheme-v2-classes"
+          javac --release 17 -d "$RUNNER_TEMP/pheme-v2-classes" sur/android/app/src/main/java/com/somniel/pheme/SurChannel.java sur/tests/SurChannelFixture.java
+          java -cp "$RUNNER_TEMP/pheme-v2-classes" com.somniel.pheme.SurChannelFixture
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile actual Android updater with legacy then disposable v2 public pin
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle -p sur/android :app:compileDebugJavaWithJavac --no-daemon
+          # Disposable private fixture exists only in the pipeline; no
+          # production material or signing/installer/publication.
+          pin=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null | openssl pkey -pubout -outform DER | base64 -w0)
+          gradle -p sur/android :app:compileDebugJavaWithJavac --no-daemon -PsurV2Enabled=true "-PsurV2PublicKeyB64=$pin"

@@ -19,20 +19,22 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public final class SurUpdater {
-  static final String MANIFEST_URL = "https://marcusdhaynes.github.io/Pheme/sur/stable.json"; // parent: live-confirm
-  static final String KEY_ID = "somniel-sur-2026-1";
-  static final String PUBLIC_KEY_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEA0fCB3qZud+CflzAu+VH17+TOp1UrrFOyNGmkoZ/ItM9VtG+VlQ0r2mcIgtsjUJslwfSAM+UXjkCVZmDCjR/wA==";
+  static final SurChannel CHANNEL=SurChannel.select(BuildConfig.SUR_V2_ENABLED,BuildConfig.SUR_V2_PUBLIC_KEY_B64);
+  static final String MANIFEST_URL=CHANNEL.manifestUrl;
+  static final String KEY_ID=CHANNEL.keyId;
+  static final String PUBLIC_KEY_B64=CHANNEL.pin;
   static final long THROTTLE = 6L*3600_000, METERED_MAX = 2L<<20, HARD_MAX = 25L<<20;
   private final Context ctx; private final SharedPreferences p; private final File root;
   private volatile String bootSlotId, bootPendingId;
   private volatile File bootSlot;
-  public SurUpdater(Context c){ ctx=c; p=c.getSharedPreferences("sur",0);
-    root=new File(c.getFilesDir(),"sur"); new File(root,"objects").mkdirs(); new File(root,"slots").mkdirs();
+  public SurUpdater(Context c){ ctx=c; p=c.getSharedPreferences(CHANNEL.stateName,0);
+    root=new File(c.getFilesDir(),CHANNEL.storageName); new File(root,"objects").mkdirs(); new File(root,"slots").mkdirs();
     if(!p.contains("installId")) p.edit().putString("installId",UUID.randomUUID().toString())
       .putString("current",BuildConfig.BUNDLED_RELEASE_ID).putInt("buildNumber",BuildConfig.BUNDLED_BUILD).apply();
     bootSlotId=p.getString("current",""); bootSlot=completedSlot(bootSlotId); }
 
   private File completedSlot(String id){
+    if(!CHANNEL.enabled)return null;
     File s=new File(new File(root,"slots"),id); return new File(s,".complete").isFile()?s:null;
   }
   public File activeSlot(){ return bootSlot; }
@@ -65,12 +67,13 @@ public final class SurUpdater {
     bootPendingId=null; bootSlotId=p.getString("current",""); bootSlot=completedSlot(bootSlotId);
   }
 
-  public void checkAsync(){ new Thread(()->{ try{check();}catch(Exception e){fail();} },"sur").start(); }
+  public void checkAsync(){ if(!CHANNEL.enabled)return; new Thread(()->{ try{check();}catch(Exception e){fail();} },"sur").start(); }
   void fail(){ int n=p.getInt("failures",0)+1;
     p.edit().putInt("failures",n).putLong("backoffUntil",
       System.currentTimeMillis()+Math.min(THROTTLE,60_000L<<(Math.min(n-1,10)))).apply(); }
 
   public synchronized String check() throws Exception {
+    if(!CHANNEL.enabled)return "disabled-channel";
     if(pending()) return "pending-boot";
     long now=System.currentTimeMillis();
     if(now-p.getLong("lastCheck",0)<THROTTLE) return "throttled";
@@ -120,6 +123,7 @@ public final class SurUpdater {
     try{ return f.isFile()&&f.length()==spec.getLong("sizeBytes")&&sha256(Files.readAllBytes(f.toPath())).equals(spec.getString("sha256")); }catch(Exception e){return false;}
   }
   static boolean verify(JSONObject m){
+    if(!CHANNEL.enabled)return false;
     try{ JSONObject s=m.getJSONObject("signature");
       if(!"ecdsa-p256-sha256".equals(s.getString("algorithm"))||!KEY_ID.equals(s.getString("keyId"))) return false;
       byte[] sig=Base64.decode(s.getString("value"),Base64.DEFAULT); if(!isDer(sig)) return false;
@@ -134,6 +138,7 @@ public final class SurUpdater {
       if(l<=0||l>33||p+2+l>b.length||(b[p+2]&0x80)!=0) return false; if(l>1&&b[p+2]==0&&(b[p+3]&0x80)==0)return false; p+=2+l; } return p==b.length; }
   static final Set<String> TOP=new HashSet<>(Arrays.asList("schemaVersion appId channel releaseId version buildNumber createdAt expiresAt minNativeVersion minSurVersion bridge entrypoint blobBaseUrl files totalSizeBytes rollout health signature".split(" ")));
   static boolean valid(JSONObject m){
+    if(!CHANNEL.enabled)return false;
     try{ for(Iterator<String> i=m.keys();i.hasNext();) if(!TOP.contains(i.next())) return false;
       if(m.getInt("schemaVersion")!=2||!"pheme".equals(m.getString("appId"))) return false;
       String release=m.getString("releaseId");
@@ -200,3 +205,4 @@ public final class SurUpdater {
     List<String> x=new ArrayList<>(); for(String k:ks) x.add(canonical(k)+":"+canonical(o.get(k)));
     return "{"+String.join(",",x)+"}"; }
 }
+
