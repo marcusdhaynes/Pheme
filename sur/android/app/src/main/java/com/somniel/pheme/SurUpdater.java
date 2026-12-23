@@ -76,7 +76,7 @@ public final class SurUpdater {
     if(now-p.getLong("lastCheck",0)<THROTTLE) return "throttled";
     if(now<p.getLong("backoffUntil",0)) return "backoff";
     HttpURLConnection c=(HttpURLConnection)new URL(MANIFEST_URL).openConnection();
-    c.setConnectTimeout(10000); c.setReadTimeout(15000);
+    c.setInstanceFollowRedirects(false); c.setConnectTimeout(10000); c.setReadTimeout(15000);
     String etag=p.getString("etag",null); if(etag!=null) c.setRequestProperty("If-None-Match",etag);
     // deliberately NO Accept-Encoding header
     if(c.getResponseCode()==304){ p.edit().putLong("lastCheck",now).putInt("failures",0).apply(); return "304"; }
@@ -90,18 +90,18 @@ public final class SurUpdater {
     if(p.getStringSet("quarantine",Collections.emptySet()).contains(id)) return "quarantined";
     JSONArray files=m.getJSONArray("files"); long delta=0; List<JSONObject> missing=new ArrayList<>();
     for(int i=0;i<files.length();i++){ JSONObject f=files.getJSONObject(i);
-      if(!new File(new File(root,"objects"),f.getString("sha256")).exists()){ missing.add(f); delta+=f.getLong("sizeBytes"); } }
+      if(!validObject(new File(new File(root,"objects"),f.getString("sha256")),f)){ missing.add(f); delta+=f.getLong("sizeBytes"); } }
     if(delta>HARD_MAX) return "too-large";
     ConnectivityManager cm=(ConnectivityManager)ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
     if(cm!=null && cm.isActiveNetworkMetered() && delta>METERED_MAX) return "deferred-metered";
     for(JSONObject f:missing){ HttpURLConnection b=(HttpURLConnection)
         new URL(m.getString("blobBaseUrl")+f.getString("sha256")).openConnection();
-      b.setConnectTimeout(10000); b.setReadTimeout(30000);
+      b.setInstanceFollowRedirects(false); b.setConnectTimeout(10000); b.setReadTimeout(30000);
       if(b.getResponseCode()!=200){ fail(); return "blob-http"; }
       byte[] d=readAll(b.getInputStream(),(int)HARD_MAX);
       if(d.length!=f.getLong("sizeBytes") || !sha256(d).equals(f.getString("sha256"))){ fail(); return "corrupt"; }
       Files.write(new File(new File(root,"objects"),f.getString("sha256")).toPath(),d); }
-    File slot=new File(new File(root,"slots"),id); slot.mkdirs();
+    File slot=new File(new File(root,"slots"),id); slot.mkdirs(); Files.deleteIfExists(new File(slot,".complete").toPath());
     for(int i=0;i<files.length();i++){ JSONObject f=files.getJSONObject(i);
       File dst=new File(slot,f.getString("path"));
       if(!dst.getCanonicalPath().startsWith(slot.getCanonicalPath()+File.separator)){ fail(); return "escape"; }
@@ -116,6 +116,9 @@ public final class SurUpdater {
   void store(HttpURLConnection c,long now){ p.edit().putString("etag",c.getHeaderField("ETag"))
       .putLong("lastCheck",now).putInt("failures",0).apply(); }
 
+  static boolean validObject(File f,JSONObject spec){
+    try{ return f.isFile()&&f.length()==spec.getLong("sizeBytes")&&sha256(Files.readAllBytes(f.toPath())).equals(spec.getString("sha256")); }catch(Exception e){return false;}
+  }
   static boolean verify(JSONObject m){
     try{ JSONObject s=m.getJSONObject("signature");
       if(!"ecdsa-p256-sha256".equals(s.getString("algorithm"))||!KEY_ID.equals(s.getString("keyId"))) return false;
@@ -128,24 +131,41 @@ public final class SurUpdater {
     }catch(Exception e){ return false; } }
   static boolean isDer(byte[] b){ if(b.length<8||b.length>72||b[0]!=0x30||b[1]!=b.length-2) return false;
     int p=2; for(int n=0;n<2;n++){ if(p+2>b.length||b[p]!=2) return false; int l=b[p+1];
-      if(l<=0||l>33||p+2+l>b.length||(b[p+2]&0x80)!=0) return false; p+=2+l; } return p==b.length; }
+      if(l<=0||l>33||p+2+l>b.length||(b[p+2]&0x80)!=0) return false; if(l>1&&b[p+2]==0&&(b[p+3]&0x80)==0)return false; p+=2+l; } return p==b.length; }
   static final Set<String> TOP=new HashSet<>(Arrays.asList("schemaVersion appId channel releaseId version buildNumber createdAt expiresAt minNativeVersion minSurVersion bridge entrypoint blobBaseUrl files totalSizeBytes rollout health signature".split(" ")));
   static boolean valid(JSONObject m){
     try{ for(Iterator<String> i=m.keys();i.hasNext();) if(!TOP.contains(i.next())) return false;
       if(m.getInt("schemaVersion")!=2||!"pheme".equals(m.getString("appId"))) return false;
-      if(!m.getString("blobBaseUrl").startsWith("https://")||!m.getString("blobBaseUrl").endsWith("/")) return false;
+      String release=m.getString("releaseId");
+      if(!release.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")||release.contains(".."))return false;
+      if(!"index.html".equals(m.getString("entrypoint")))return false;
+      if(!new URL(new URL(MANIFEST_URL),"objects/").toString().equals(m.getString("blobBaseUrl"))) return false;
+      for(String key:new String[]{"version","minNativeVersion","minSurVersion"})if(!m.getString(key).matches("[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}"))return false;
+      long build=integer(m,"buildNumber");if(build<0||build>Integer.MAX_VALUE)return false;
+      JSONObject rollout=m.getJSONObject("rollout"),health=m.getJSONObject("health"),br=m.getJSONObject("bridge");
+      long pct=integer(rollout,"percent"),timeout=integer(health,"timeoutMs"),min=integer(br,"min"),max=integer(br,"max");
+      if(pct<0||pct>100||timeout<1||timeout>120000||health.getJSONArray("requiredChecks").length()<1||min<0||min>max||max>Integer.MAX_VALUE)return false;
       JSONArray f=m.getJSONArray("files"); if(f.length()<1||f.length()>4096) return false;
       Set<String> seen=new HashSet<>(); long total=0; boolean entry=false;
       for(int i=0;i<f.length();i++){ JSONObject x=f.getJSONObject(i); String path=x.getString("path");
-        if(path.startsWith("/")||path.contains("\\")||path.contains("//")) return false;
-        for(String s:path.split("/")) if(s.isEmpty()||s.equals(".")||s.equals("..")) return false;
-        if(!seen.add(path.toLowerCase())) return false;
+        if(path.length()>512||path.indexOf(0)>=0||path.startsWith("/")||path.contains("\\")||path.contains("//")) return false;
+        for(String s:path.split("/",-1)) if(s.isEmpty()||s.equals(".")||s.equals("..")) return false;
+        if(!seen.add(path.toLowerCase(Locale.ROOT))) return false;
         if(!x.getString("sha256").matches("[0-9a-f]{64}")) return false;
-        total+=x.getLong("sizeBytes"); if(path.equals(m.getString("entrypoint"))) entry=true; }
-      return entry && total==m.getLong("totalSizeBytes");
+        long size=integer(x,"sizeBytes");if(size<0||size>HARD_MAX)return false; total+=size;if(path.equals(m.getString("entrypoint"))) entry=true; }
+      return entry && total==integer(m,"totalSizeBytes");
     }catch(Exception e){ return false; } }
+  static long integer(JSONObject o,String key) throws Exception {
+    Object n=o.get(key);if(!(n instanceof Integer||n instanceof Long))throw new IllegalArgumentException("noninteger "+key);return ((Number)n).longValue();
+  }
+  static int cmpVersion(String a,String b){
+    String[] x=a.split("\\."), y=b.split("\\.");
+    for(int i=0;i<3;i++){int c=Integer.compare(Integer.parseInt(x[i]),Integer.parseInt(y[i]));if(c!=0)return c;}return 0;
+  }
   String gates(JSONObject m,long now) throws Exception {
     if(!"stable".equals(m.getString("channel"))) return "channel";
+    // SUR native interface version is independent of APK marketing/version code.
+    if(cmpVersion("1.0.0",m.getString("minNativeVersion"))<0||cmpVersion("0.1.0",m.getString("minSurVersion"))<0)return "native-too-old";
     if(m.getInt("buildNumber")<p.getInt("buildNumber",0)) return "downgrade";
     JSONObject br=m.getJSONObject("bridge"); if(1<br.getInt("min")||1>br.getInt("max")) return "bridge";
     if(!m.isNull("expiresAt")){ SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.US);
