@@ -24,7 +24,9 @@ ls "$ANDROID_HOME/platforms" || true
 printf "sdk.dir=%s\n" "$ANDROID_HOME" > sur/android/local.properties
 RID=$(python3 -c "import json;print(json.load(open('sur/dist/bundle/bundled-release.json'))['releaseId'])")
 BLD=$(python3 -c "import json;print(json.load(open('sur/dist/bundle/bundled-release.json'))['buildNumber'])")
-for a in 1 2 3; do gradle -p sur/android assembleRelease --no-daemon -PsurVersionCode="${GITHUB_RUN_NUMBER:-1}" -PbundledReleaseId="$RID" -PbundledBuild="$BLD" > /tmp/gradle.log 2>&1 && break; echo "gradle attempt $a failed, retrying"; sleep 20; [ $a = 3 ] && { cat /tmp/gradle.log; exit 1; }; done
+# Legacy Android v0.1.237 is already published. Reserve a monotonic SUR range.
+SUR_CODE=$((100000 + ${GITHUB_RUN_NUMBER:-1}))
+for a in 1 2 3; do gradle -p sur/android assembleRelease --no-daemon -PsurVersionCode="$SUR_CODE" -PbundledReleaseId="$RID" -PbundledBuild="$BLD" > /tmp/gradle.log 2>&1 && break; echo "gradle attempt $a failed, retrying"; sleep 20; [ $a = 3 ] && { cat /tmp/gradle.log; exit 1; }; done
 cat /tmp/gradle.log
 ls -l sur/android/app/build/outputs/apk/release/
 # --- Artifact verification: green CI must mean the app is IN the APK. ---
