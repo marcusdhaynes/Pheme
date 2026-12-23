@@ -51,6 +51,27 @@ jobs:
           KEY_ALIAS: ${{ secrets.PHEME_ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.PHEME_ANDROID_KEY_PASSWORD }}
           CERT_SHA256: ${{ vars.PHEME_ANDROID_CERT_SHA256 }}
+      - name: Verify previous official signed Pheme APK
+        run: |
+          curl --fail --location --retry 3 --output /tmp/pheme-previous.apk https://github.com/marcusdhaynes/Pheme/releases/download/v0.1.237/Pheme-Android.apk
+          echo "7814fc8e0c6f9e61bee11133371475b026e78493c6b8bc89eec2b8e8c3530b7e  /tmp/pheme-previous.apk" | sha256sum -c -
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          OLD=$("$TOOLS/apksigner" verify --print-certs /tmp/pheme-previous.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          NEW=$("$TOOLS/apksigner" verify --print-certs sur/dist/android/Pheme-sur-v0.1.0-android.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          test -n "$OLD" && test "$OLD" = "$NEW"
+      - name: Enable hosted emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Qualify offline launch and existing Pheme preferences
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash sur/android/qualify-signed-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: sur-android-apk
