@@ -20,8 +20,8 @@ adb shell wm size 1280x800
 adb shell wm density 160
 launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 3; adb shell pidof "$PKG"; }
 ui(){
- local query="$1" check="${2:-any}" i
- for i in $(seq 1 15); do
+ local query="$1" check="${2:-any}" i attempts="${3:-15}"
+ for i in $(seq 1 "$attempts"); do
   rm -f /tmp/pheme-ui.xml
   adb shell uiautomator dump /sdcard/pheme-ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/pheme-ui.xml /tmp/pheme-ui.xml >/dev/null 2>&1 || true
@@ -46,16 +46,20 @@ PY
 }
 tap(){ local x y; read -r x y <<< "$(ui "$1" "${2:-any}")"; adb shell input tap "$x" "$y"; }
 open_settings(){ 
- # Only accept actual visible settings. Retry exact button hit if first press
- # raced delayed rendering; avoid toggling already-open panel.
- for attempt in 1 2 3; do
-   if ui "Parchment" >/dev/null; then return 0; fi
-   tap "Open settings"
-   sleep 2
-   if ui "Parchment" >/dev/null; then return 0; fi
+ # Exact failure hierarchy confirmed panel was open, but Paper Type was
+ # below the long country/section choices (all its bounds were zero).
+ if ! ui "Close settings" any 1 >/dev/null; then tap "Open settings"; fi
+ ui "Close settings" >/dev/null
+ local x y attempt
+ read -r x y <<< "$(ui "Display settings")"
+ for attempt in $(seq 1 16); do
+   if ui "Parchment" any 1 >/dev/null; then return 0; fi
+   adb shell input swipe "$x" "$((y+190))" "$x" "$((y-190))" 350
+   sleep 0.4
  done
- return 1
+ echo "Paper Type not reached while scrolling visible settings panel" >&2; return 1
 }
+
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$APK"
 launch
