@@ -5,16 +5,21 @@ package com.somniel.pheme;
 import android.app.Activity; import android.content.res.Configuration; import android.os.*;
 import android.webkit.*; import java.io.*; import java.nio.file.Files; import java.util.*;
 public class MainActivity extends Activity {
+  private static final String HOST="appassets.androidplatform.net";
   private WebView web; private SurUpdater sur; private final Handler h=new Handler(Looper.getMainLooper());
   @Override protected void onCreate(Bundle b){ super.onCreate(b);
     sur=new SurUpdater(this); sur.onBoot();
-    web=new WebView(this); setContentView(web);
+    web=new WebView(this);
+    android.widget.FrameLayout root=new android.widget.FrameLayout(this); root.addView(web);
+    root.setOnApplyWindowInsetsListener((v,i)->{ if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=i.getInsets(android.view.WindowInsets.Type.systemBars()); v.setPadding(bars.left,bars.top,bars.right,bars.bottom);}else v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom()); return i; }); setContentView(root);
     WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
-    s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+    s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     web.setWebViewClient(new WebViewClient(){
       @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
-        String host=r.getUrl().getHost(); if(!"pheme.sur".equals(host)) return null; // news/API go to real network
-        String path=r.getUrl().getPath(); if(path==null||path.equals("/")) path="/index.html";
+        android.net.Uri url=r.getUrl(); if(!"https".equals(url.getScheme()) || !HOST.equals(url.getHost())) return null;
+        String path=url.getPath(); if(path==null||!path.startsWith("/assets/")) return blocked();
+        path=path.substring("/assets".length()); if(path.equals("/")) path="/index.html";
+        if(path.contains("\\") || Arrays.asList(path.split("/")).contains("..")) return blocked();
         if(path.endsWith("/sw.js")) return resp("text/javascript",new ByteArrayInputStream(new byte[0])); // native no-op SW
         if(path.startsWith("/news/")){ // news NEVER in code bundle: live proxy, HTTP cache handles ETag
           try{ java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(
@@ -28,10 +33,16 @@ public class MainActivity extends Activity {
               return resp(mime(path),new FileInputStream(f)); }
           return resp(mime(path),getAssets().open("www"+path));
         }catch(Exception e){ return new WebResourceResponse("text/plain",null,404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0])); } }
-      @Override public void onPageFinished(WebView v,String u){ if(sur.provisional()) scheduleHealth(); }
+      @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+        android.net.Uri u=r.getUrl(); String p=u.getPath();
+        if("https".equals(u.getScheme())&&HOST.equals(u.getHost())&&p!=null&&p.startsWith("/assets/"))return false;
+        if(r.isForMainFrame()&&r.hasGesture()&&"https".equals(u.getScheme()))try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,u)); }catch(android.content.ActivityNotFoundException ignored){}
+        return true;
+      }
+      @Override public void onPageFinished(WebView v,String u){ if(u!=null&&u.startsWith("https://"+HOST+"/assets/")&&sur.provisional()) scheduleHealth(); }
     });
     boolean tv=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION;
-    web.loadUrl("https://pheme.sur/index.html"+(tv?"?sur-tv=1":""));
+    web.loadUrl("https://"+HOST+"/assets/index.html"+(tv?"?sur-tv=1":""));
     sur.checkAsync(); // staged update applies next launch; silent, no ribbon
   }
   void scheduleHealth(){ long t=sur.healthTimeoutMs();
@@ -40,6 +51,9 @@ public class MainActivity extends Activity {
         if("true".equals(ok)) sur.healthOk();
         else { sur.rollback(); web.reload(); } }),Math.min(t,8000)); }
   @Override protected void onResume(){ super.onResume(); if(sur!=null) sur.checkAsync(); } // throttled inside
+  static WebResourceResponse blocked(){return new WebResourceResponse("text/plain",null,404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+  @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
+  @Override public void onDestroy(){h.removeCallbacksAndMessages(null);web.destroy();super.onDestroy();}
   static WebResourceResponse resp(String m,InputStream in){ return new WebResourceResponse(m,"utf-8",in); }
   static String mime(String p){ if(p.endsWith(".html"))return"text/html"; if(p.endsWith(".js"))return"text/javascript";
     if(p.endsWith(".css"))return"text/css"; if(p.endsWith(".json")||p.endsWith(".webmanifest"))return"application/json";
