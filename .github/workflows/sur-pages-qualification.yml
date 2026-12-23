@@ -1,0 +1,26 @@
+name: Pheme SUR Pages preservation qualification
+on:
+  push:
+    branches: [sur-containers]
+    paths:
+      - '.github/workflows/sur-pages-qualification.yml'
+      - '.github/workflows/deploy-pages.yml'
+      - '.github/workflows/news-refresh.yml'
+      - 'scripts/stage-sur-pages.mjs'
+      - 'scripts/verify-sur-pages-preservation.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 1f13c37254343309fe4e074993d3a00b8f781481
+          path: legacy-source
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Both staging paths preserve verified bundle and existing web/news bytes
+        run: node scripts/verify-sur-pages-preservation.mjs legacy-source
