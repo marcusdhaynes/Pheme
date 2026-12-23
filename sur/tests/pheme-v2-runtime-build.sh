@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+test "${GITHUB_REF:-}" = refs/heads/verify/pheme-content-v2-android-config
+base="$RUNNER_TEMP/pheme-v2-runtime-source"
+fixture="$RUNNER_TEMP/pheme-v2-runtime-fixture"
+out="$RUNNER_TEMP/pheme-v2-runtime-apks"
+test ! -e "$base"; test ! -e "$fixture"; test ! -e "$out"
+mkdir -p "$base" "$out"
+git archive HEAD | tar -xf - -C "$base"
+# Exact production source is left unchanged in checkout. The private debug-only
+# fixture uses adb-reverse localhost for legacy/v2 and synthetic runtime news.
+# All signature verification, slot health, package and storage code unmodified.
+python3 - "$base" <<'PY'
+import pathlib,sys
+root=pathlib.Path(sys.argv[1])
+paths=[
+ ('sur/android/app/src/main/java/com/somniel/pheme/SurChannel.java',[
+ ('https://marcusdhaynes.github.io/Pheme/sur/stable.json','http://127.0.0.1:18765/sur/stable.json'),
+ ('https://marcusdhaynes.github.io/Pheme/sur-v2/stable.json','http://127.0.0.1:18765/sur-v2/stable.json')]),
+ ('sur/android/app/src/main/java/com/somniel/pheme/MainActivity.java',[
+ ('"https://marcusdhaynes.github.io/Pheme"+path','"http://127.0.0.1:18765"+path')]),
+ ('sur/android/app/src/main/AndroidManifest.xml',[
+ ('android:usesCleartextTraffic="false"','android:usesCleartextTraffic="true"')])]
+for rel,repls in paths:
+ p=root/rel;s=p.read_text()
+ for old,new in repls:
+  assert s.count(old)==1,(rel,old)
+  s=s.replace(old,new)
+ p.write_text(s)
+print('Private debug fixture changed only exact local test transport URLs and cleartext; production checkout untouched.')
+PY
+bash "$base/sur/tools/stage-interface.sh" "$base" "$base/sur/android/app/src/main/assets/www"
+node sur/tests/pheme-v2-runtime-fixture.mjs prepare "$fixture" "$base/sur/android/app/src/main/assets/www"
+pin=$(cat "$fixture/pin.txt")
+test -n "$pin"
+gradle -p "$base/sur/android" :app:assembleDebug --no-daemon -PsurVersionCode=100 -PbundledReleaseId=fixture-factory -PbundledBuild=0
+cp "$base/sur/android/app/build/outputs/apk/debug/app-debug.apk" "$out/legacy.apk"
+gradle -p "$base/sur/android" :app:assembleDebug --no-daemon -PsurVersionCode=101 -PbundledReleaseId=fixture-factory -PbundledBuild=0 -PsurV2Enabled=true "-PsurV2PublicKeyB64=$pin"
+cp "$base/sur/android/app/build/outputs/apk/debug/app-debug.apk" "$out/v2.apk"
+sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?}}"; tools="$sdk_root/build-tools/35.0.0"
+for name in legacy v2; do
+ apk="$out/$name.apk"
+ "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/$name.cert"
+ "$tools/aapt" dump badging "$apk" > "$out/$name.badging"
+ grep "^package: name='com.somniel.pheme.android'" "$out/$name.badging"
+ grep -q 'Verified using v2 scheme.*: true' "$out/$name.cert"
+ grep -q 'Verified using v3 scheme.*: true' "$out/$name.cert"
+ grep -q 'application-debuggable' "$out/$name.badging"
+ "$tools/zipalign" -c -p 4 "$apk"
+ unzip -l "$apk" | grep 'assets/www/index.html'
+ sha256sum "$apk"
+done
+grep -q "versionCode='100'" "$out/legacy.badging"
+grep -q "versionCode='101'" "$out/v2.badging"
+legacy=$(grep -m1 'certificate SHA-256 digest:' "$out/legacy.cert")
+v2=$(grep -m1 'certificate SHA-256 digest:' "$out/v2.cert")
+test -n "$legacy";test "$legacy" = "$v2"
+echo "PASS two debug-only APKs same disposable signer and package ID, versionCode 100 -> 101."
+git diff --exit-code -- sur/android/app/src/main/java sur/android/app/src/main/AndroidManifest.xml
