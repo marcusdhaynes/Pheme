@@ -4,6 +4,13 @@ PKG=com.somniel.pheme.android
 APK=sur/dist/android/Pheme-sur-v0.1.0-android.apk
 OLD=/tmp/pheme-previous.apk
 test -s "$APK"; test -s "$OLD"
+# On failure, record the emulator's synthetic UI tree and relevant WebView errors.
+diag(){ local code=$?; if [ "$code" -ne 0 ]; then
+ adb shell uiautomator dump /sdcard/sur-failure.xml >/dev/null 2>&1 || true
+ adb shell cat /sdcard/sur-failure.xml 2>/dev/null || true
+ adb logcat -d -v brief -s chromium:V AndroidRuntime:E System.err:W | tail -n 160 || true
+ fi; return "$code"; }
+trap diag EXIT
 adb wait-for-device
 adb shell svc wifi disable
 adb shell svc data disable
@@ -38,7 +45,17 @@ PY
  echo "Missing UI label/checked state: $query / $check" >&2; return 1
 }
 tap(){ local x y; read -r x y <<< "$(ui "$1" "${2:-any}")"; adb shell input tap "$x" "$y"; }
-open_settings(){ tap "Open settings"; ui "Parchment" >/dev/null; }
+open_settings(){ 
+ # Only accept actual visible settings. Retry exact button hit if first press
+ # raced delayed rendering; avoid toggling already-open panel.
+ for attempt in 1 2 3; do
+   if ui "Parchment" >/dev/null; then return 0; fi
+   tap "Open settings"
+   sleep 2
+   if ui "Parchment" >/dev/null; then return 0; fi
+ done
+ return 1
+}
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$APK"
 launch
