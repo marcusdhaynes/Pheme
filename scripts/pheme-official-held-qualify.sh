@@ -25,10 +25,12 @@ import os,re,sys,xml.etree.ElementTree as E
 q=os.environ['QUERY'].lower()
 try:
  for n in E.parse(os.environ['XML']).iter('node'):
-  label=' '.join((n.attrib.get('text',''),n.attrib.get('content-desc',''))).lower()
+  label=' '.join((n.attrib.get('text',''),n.attrib.get('content-desc',''),n.attrib.get('resource-id',''))).lower()
   if q not in label:continue
   b=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
-  if len(b)==4 and b[2]>b[0] and b[3]>b[1]:print((b[0]+b[2])//2,(b[1]+b[3])//2);sys.exit(0)
+  if len(b)==4 and b[2]>b[0] and b[3]>b[1]:
+   if q=='font-range' and n.attrib.get('class')!='android.widget.SeekBar': continue
+   print(b[2]-5 if q=='font-range' else (b[0]+b[2])//2,(b[1]+b[3])//2);sys.exit(0)
 except (OSError,E.ParseError):pass
 sys.exit(1)
 PY
@@ -40,7 +42,7 @@ PY
 tap(){ local x y point;point=$(ui "$1") || return 1;read -r x y <<< "$point";test -n "$x" && test -n "$y";adb shell input tap "$x" "$y";sleep 1; }
 open_settings(){ tap "Open settings";ui "Close settings" >/dev/null
  local x y attempt;read -r x y <<< "$(ui "Display settings")"
- for attempt in $(seq 1 16);do if ui "Parchment" 1 >/dev/null;then return 0;fi
+ for attempt in $(seq 1 16);do if ui "font-range" 1 >/dev/null;then return 0;fi
   adb shell input swipe "$x" "$((y+190))" "$x" "$((y-190))" 350;sleep .5
  done
  return 1
@@ -48,35 +50,26 @@ open_settings(){ tap "Open settings";ui "Close settings" >/dev/null
 launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null;sleep 5;ui "Open settings" >/dev/null; }
 stop(){ adb shell am force-stop "$PKG";sleep 1; }
 install_time(){ adb shell dumpsys package "$PKG" | grep -m1 "$1" | tr -d '\r'; }
-shot(){ sleep 2;adb exec-out screencap -p > "$out/$1.png";test -s "$out/$1.png"; }
+close_settings(){ if ui "Close settings" 1 >/dev/null;then tap "Close settings";fi;ui "Open settings" >/dev/null; }
+font_value(){ ui "125%" 5 >/dev/null; }
 adb uninstall "$PKG" >/dev/null 2>&1 || true
-adb install "$out/original.apk";launch;shot before
-open_settings;tap "Parchment";if ui "Close settings" 1 >/dev/null;then tap "Close settings";fi;ui "Open settings" >/dev/null;shot parchment
-stop;launch;shot persisted
+adb install "$out/original.apk";launch
+open_settings
+# Exact range is identified by the real WebView resource ID and SeekBar class,
+# not by screenshot or ambiguous paper-radio accessibility state.
+tap "font-range"
+if ! font_value;then
+ # Android WebView input keyboard End selects the range's maximum if needed.
+ adb shell input keyevent 123;sleep 1;font_value
+fi
+echo "Observed original .237 article text size 125% in visible app settings."
+close_settings;stop;launch;open_settings;font_value;close_settings
 first=$(install_time firstInstallTime)
 test -n "$first";stop
 adb install -r "$out/candidate.apk"
 test "$first" = "$(install_time firstInstallTime)"
-launch;shot upgraded
-stop;launch;shot reopened
-# Prove actual old/new screenshots retain the paper selection despite a normal
-# release app having no debugging bridge and no run-as access.
-OUT="$out" python3 - <<'PY'
-from PIL import Image
-import os,statistics
-d=os.environ['OUT']
-ims={n:Image.open(d+'/'+n+'.png').convert('RGB') for n in ['before','parchment','persisted','upgraded','reopened']}
-assert all(i.size==(1280,800) for i in ims.values())
-# Newspaper left and right edge strips avoid headlines and dynamic story body.
-pts=[(x,y) for x in list(range(32,47))+list(range(1233,1248)) for y in range(240,680,4)]
-def distance(a,b):
- return statistics.mean(sum(abs(i-j) for i,j in zip(ims[a].getpixel(p),ims[b].getpixel(p))) for p in pts)
-delta=distance('before','parchment')
-print('paper selection pixel difference',delta)
-assert delta>3,'paper setting click did not visibly alter newspaper'
-for n in ['persisted','upgraded','reopened']:
- same=distance('parchment',n);different=distance('before',n)
- print(n,'distance to parchment',same,'distance to baseline',different)
- assert same<delta*.5 and same<different,'actual saved paper appearance not retained'
-PY
-echo "PASS exact official APK upgrade retains firstInstallTime and actual paper appearance through restart; offline release app remains usable"
+echo "Confirmed Android package update and unchanged firstInstallTime."
+launch;open_settings;font_value;close_settings
+stop;launch;open_settings;font_value;close_settings
+echo "Confirmed exact visible 125% article text preference retained after APK update and restart."
+echo "PASS exact official APK upgrade retains firstInstallTime and actual visible article text preference through restart; offline release app remains usable"
