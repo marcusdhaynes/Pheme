@@ -22,11 +22,20 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
+    # Draft only: outputs remain empty while all PHEME v2 gates are false.
+    outputs:
+      pheme_changed: ${{ steps.pheme_prepare.outputs.changed }}
+      pheme_request_id: ${{ steps.pheme_request.outputs.artifact-id }}
+      pheme_manifest_sha256: ${{ steps.pheme_wait.outputs.manifest_sha256 }}
     steps:
       - name: Check out PHEME
         uses: actions/checkout@v4
         with:
           ref: main
+
+      - name: Confirm exact event checkout
+        if: ${{ false }} # HELD: independently approve production workflow digest first.
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Validate JavaScript
         run: |
@@ -53,6 +62,16 @@ jobs:
           test -s dist/app.js
           test -s dist/news-engine.js
           test -s dist/news/stories.json
+
+      - name: Stage prior verified PHEME v2 feed
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs stage-prior
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -99,3 +118,117 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # All v2 steps are literally disabled until app-specific custody and
+      # protected writer review. They cannot be enabled by an external var alone.
+      - name: Confirm exact normal public bytes
+        id: pheme_prepare
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs prepare-source
+      - name: Upload qualified PHEME static source
+        id: pheme_qualified
+        if: ${{ false }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pheme-sur-qualified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pheme-v2-held/pheme-web.tar
+          retention-days: 1
+          if-no-files-found: error
+      - name: Freeze exact PHEME signing request
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+          PHEME_QUALIFIED_ARTIFACT_ID: ${{ steps.pheme_qualified.outputs.artifact-id }}
+        run: node scripts/pheme-app-publisher-held.mjs freeze-request
+      - name: Publish immutable SUR signing request
+        id: pheme_request
+        if: ${{ false }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pheme-sur-request-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pheme-v2-held/request.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Read immutable signed result from protected central pull authority
+        id: pheme_wait
+        if: ${{ false }}
+        timeout-minutes: 18
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+          PHEME_NORMAL_PAGES_ARTIFACT_ID: ${{ steps.pages-upload.outputs.artifact-id }}
+        run: node scripts/pheme-app-publisher-held.mjs wait-result
+
+  # Future protected writer; no access or deployment while literal false.
+  publish-pheme-v2-held:
+    name: Commit PHEME history then publish verified overlay (HELD)
+    if: ${{ false }}
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # future PHEME protected history branch only, not main
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.publish.outputs.pheme_request_id }}
+          path: ${{ runner.temp }}/pheme-v2-held
+      - name: Recreate exact ordinary web and immutable legacy overlay
+        run: |
+          mkdir -p dist/news
+          cp index.html styles.css app.js news-engine.js sw.js icon.svg manifest.webmanifest dist/
+          cp news/stories.json dist/news/stories.json
+          node scripts/stage-pheme-web-assets.mjs . dist
+          node scripts/stage-sur-pages.mjs sur dist
+          build_id=$(git rev-parse HEAD)
+          test "$build_id" = "$GITHUB_SHA"
+          sed -i "s/SOMNIEL_SHELL_BUILD/$build_id/" dist/sw.js
+          touch dist/.nojekyll
+      - name: Future persist immutable objects/releases and pending journal, then stage candidate
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+          PHEME_EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.pheme_manifest_sha256 }}
+        run: node scripts/pheme-app-publisher-held.mjs persist-pending-and-stage-overlay
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          name: github-pages-pheme-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+      - name: Recheck exact protected main before overlay publication
+        run: test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-pheme-v2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Future verify actual complete public bytes before promoting stable history pointer
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs verify-live-and-promote
