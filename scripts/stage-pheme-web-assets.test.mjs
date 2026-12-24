@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {stageWebAssets,WEB_ASSETS} from './stage-pheme-web-assets.mjs';
@@ -35,4 +36,17 @@ test('both normal and news workflows stage asset helper prior to legacy SUR stag
   assert.equal(s.split('node scripts/stage-pheme-web-assets.mjs . dist').length,2);
   assert(s.indexOf('node scripts/stage-pheme-web-assets.mjs . dist')<s.indexOf('node scripts/stage-sur-pages.mjs sur dist'));
  }
+});
+
+test('actual composed production staging preserves exact signed manifest and every legacy object',t=>{
+ const {dist}=fixture(t);
+ for(const p of ['index.html','styles.css','app.js','news-engine.js','sw.js','icon.svg','manifest.webmanifest','news/stories.json']){
+  fs.mkdirSync(path.dirname(path.join(dist,p)),{recursive:true});fs.copyFileSync(path.join(source,p),path.join(dist,p));
+ }
+ stageWebAssets(source,dist);
+ execFileSync(process.execPath,['scripts/stage-sur-pages.mjs','sur',dist],{cwd:source});
+ const names=fs.readdirSync('sur/objects');
+ assert.deepEqual(fs.readdirSync(path.join(dist,'sur/objects')),names);
+ for(const rel of ['stable.json',...names.map(n=>'objects/'+n)])assert.deepEqual(fs.readFileSync(path.join(dist,'sur',rel)),fs.readFileSync(path.join(source,'sur',rel)));
+ for(const rel of WEB_ASSETS)assert.deepEqual(fs.readFileSync(path.join(dist,rel)),fs.readFileSync(path.join(source,rel)));
 });
