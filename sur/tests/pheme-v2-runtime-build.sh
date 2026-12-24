@@ -29,6 +29,18 @@ for rel,repls in paths:
   assert s.count(old)==1,(rel,old)
   s=s.replace(old,new)
  p.write_text(s)
+# Disposable diagnostic only: signature validation and rejection remain identical.
+p=root/'sur/android/app/src/main/java/com/somniel/pheme/SurUpdater.java'
+s=p.read_text()
+old='if(!verify(m) || !valid(m)){ fail(); return "untrusted"; }'
+new='boolean sigOK=verify(m),validOK=valid(m); android.util.Log.i("PhemeFixture","manifest signature="+sigOK+" schema="+validOK); if(!sigOK || !validOK){ fail(); return "untrusted"; }'
+assert s.count(old)==1
+s=s.replace(old,new)
+old='v.update(canonical(copy).getBytes(StandardCharsets.UTF_8)); return v.verify(sig);'
+new='byte[] canonicalBytes=canonical(copy).getBytes(StandardCharsets.UTF_8); android.util.Log.i("PhemeFixture","canonical sha256="+sha256(canonicalBytes)+" pin sha256="+sha256(Base64.decode(PUBLIC_KEY_B64,Base64.DEFAULT))); v.update(canonicalBytes); return v.verify(sig);'
+assert s.count(old)==1
+s=s.replace(old,new)
+p.write_text(s)
 print('Private debug fixture changed only exact local test transport URLs and cleartext; production checkout untouched.')
 PY
 bash "$base/sur/tools/stage-interface.sh" "$base" "$base/sur/android/app/src/main/assets/www"
