@@ -37,7 +37,7 @@ PY
  done
  echo "Missing UI label: $query" >&2;return 1
 }
-tap(){ local x y;read -r x y <<< "$(ui "$1")";adb shell input tap "$x" "$y";sleep 1; }
+tap(){ local x y point;point=$(ui "$1") || return 1;read -r x y <<< "$point";test -n "$x" && test -n "$y";adb shell input tap "$x" "$y";sleep 1; }
 open_settings(){ tap "Open settings";ui "Close settings" >/dev/null
  local x y attempt;read -r x y <<< "$(ui "Display settings")"
  for attempt in $(seq 1 16);do if ui "Parchment" 1 >/dev/null;then return 0;fi
@@ -51,7 +51,7 @@ install_time(){ adb shell dumpsys package "$PKG" | grep -m1 "$1" | tr -d '\r'; }
 shot(){ sleep 2;adb exec-out screencap -p > "$out/$1.png";test -s "$out/$1.png"; }
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$out/original.apk";launch;shot before
-open_settings;tap "Parchment";tap "Close settings";shot parchment
+open_settings;tap "Parchment";if ui "Close settings" 1 >/dev/null;then tap "Close settings";fi;ui "Open settings" >/dev/null;shot parchment
 stop;launch;shot persisted
 first=$(install_time firstInstallTime)
 test -n "$first";stop
