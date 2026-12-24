@@ -1,0 +1,115 @@
+name: Held exact PHEME official Android release continuity
+on:
+  push:
+    branches: [verify/pheme-official-native-held]
+permissions:
+  contents: read
+concurrency:
+  group: pheme-official-native-held
+  cancel-in-progress: true
+jobs:
+  continuity:
+    if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-official-native-held'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Exact official source assets and factory-only release
+        shell: bash
+        run: |
+          set -euo pipefail
+          CODE="$(git rev-list --count HEAD)"
+          test "$CODE" -gt 237
+          export VERSION="0.1.$CODE"
+          out=android-preview/app/src/main/assets
+          mkdir -p "$out"
+          VERSION=$VERSION python3 stamp-version.py updates/updates.js
+          cp index.html styles.css app.js news-engine.js icon.svg manifest.webmanifest sw.js "$out/"
+          cp -r news data updates "$out/"
+          test -s "$out/index.html"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
+          gradle -p android-preview assembleRelease --no-daemon "-PsomnielCandidateId=com.somniel.pheme.android" "-PsomnielCandidateVersion=$CODE" -PsurV2Enabled=false
+          config=android-preview/app/build/generated/source/buildConfig/release/com/somniel/pheme/preview/BuildConfig.java
+          grep -Eq 'SUR_V2_ENABLED = false;' "$config"
+          grep -Eq 'SUR_V2_PUBLIC_KEY_B64 = "";' "$config"
+      - name: Use only existing official repository-scoped signing configuration
+        shell: bash
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.PHEME_ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.PHEME_ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHEME_ANDROID_KEY_ALIAS }}
+          CERT_SHA256: ${{ vars.PHEME_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] || { echo "::error::Existing signing secrets unavailable to isolated branch"; exit 1; }
+          expected=51b00848e7f9b8ac365b37cc63ea92d8947c4d98e1c3b5d7ce34ce50d641953a
+          test "${CERT_SHA256,,}" = "$expected"
+          APK=$(find android-preview/app/build/outputs/apk/release -type f -name '*.apk' | head -n 1)
+          test -n "$APK"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          out="$RUNNER_TEMP/pheme-official-held";mkdir -p "$out";chmod 700 "$out"
+          trap 'rm -f "$RUNNER_TEMP/pheme-held-release.p12" "$RUNNER_TEMP/pheme-held-aligned.apk"' EXIT
+          umask 077
+          base64 --decode ".github/signing/pheme-release.p12.enc.b64" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:KEYSTORE_PASSWORD > "$RUNNER_TEMP/pheme-held-release.p12"
+          "$TOOLS/zipalign" -f -p 4 "$APK" "$RUNNER_TEMP/pheme-held-aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/pheme-held-release.p12" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$out/candidate.apk" "$RUNNER_TEMP/pheme-held-aligned.apk"
+          curl --fail --show-error --silent --location --proto '=https' --max-time 60 'https://github.com/marcusdhaynes/Pheme/releases/download/v0.1.237/Pheme-Android.apk' -o "$out/original.apk"
+          echo "7814fc8e0c6f9e61bee11133371475b026e78493c6b8bc89eec2b8e8c3530b7e  $out/original.apk" | sha256sum -c -
+          for name in original candidate; do
+            "$TOOLS/apksigner" verify --verbose --print-certs "$out/$name.apk" > "$out/$name.cert"
+            grep -qi "certificate SHA-256 digest: $expected" "$out/$name.cert"
+            grep -q 'Verified using v2 scheme.*: true' "$out/$name.cert"
+            grep -q 'Verified using v3 scheme.*: true' "$out/$name.cert"
+            "$TOOLS/aapt" dump badging "$out/$name.apk" > "$out/$name.badging"
+            grep "^package: name='com.somniel.pheme.android'" "$out/$name.badging"
+            ! grep -q '^application-debuggable' "$out/$name.badging"
+            "$TOOLS/aapt" dump xmltree "$out/$name.apk" AndroidManifest.xml > "$out/$name.manifest"
+            grep -q 'usesCleartextTraffic.*0x0' "$out/$name.manifest"
+            sha256sum "$out/$name.apk"
+          done
+          test "$(unzip -p "$out/candidate.apk" assets/source-commit.txt)" = "$GITHUB_SHA"
+          test "$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" "$out/candidate.badging" | head -1)" -gt 237
+          echo "PASS exact permanent production certificate, v2/v3 signatures, no-debug/cleartext factory candidate; no release or artifact publication."
+      - name: Enable runner emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          python3 -c 'import PIL' || python3 -m pip install --user Pillow
+      - name: API 34 exact offline same-signer upgrade
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          script: bash scripts/pheme-official-held-qualify.sh
+      - name: API 36 exact offline same-signer upgrade
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          script: bash scripts/pheme-official-held-qualify.sh
+      - name: Remove held APK bytes
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/pheme-official-held"
