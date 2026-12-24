@@ -10,10 +10,13 @@ server_pid=$!
 cleanup(){
  local rc=$?
  if [ "$rc" -ne 0 ];then
+  echo "=== synthetic canonical and pin digests ==="
+  ROOT="$fixture" node --input-type=module -e 'import fs from "node:fs";import {payload,sha256} from "./sur/shared/sur.mjs";const p=process.env.ROOT;const x=JSON.parse(fs.readFileSync(p+"/releases.json"));console.log("first payload sha256="+sha256(payload(x.first.manifest))+" pin sha256="+sha256(Buffer.from(fs.readFileSync(p+"/pin.txt","utf8"),"base64")))' || true
   echo "=== synthetic fixture requests ==="; tail -n 40 "$fixture/requests.jsonl" || true
   adb shell uiautomator dump /sdcard/pheme-v2-failure.xml >/dev/null 2>&1 || true
   adb shell cat /sdcard/pheme-v2-failure.xml 2>/dev/null || true
-  adb logcat -d -v brief -s chromium:V AndroidRuntime:E System.err:W | tail -n 120 || true
+  adb logcat -d -v brief -s PhemeFixture:I chromium:V AndroidRuntime:E System.err:W | tail -n 120 || true
+  adb logcat -d -v brief -s PhemeFixture:I || true
   adb exec-out run-as "$PKG" cat shared_prefs/sur-v2.xml 2>/dev/null || true
  fi
  adb forward --remove tcp:18766 >/dev/null 2>&1 || true
