@@ -26,6 +26,7 @@ jobs:
     outputs:
       pheme_changed: ${{ steps.pheme_prepare.outputs.changed }}
       pheme_request_id: ${{ steps.pheme_request.outputs.artifact-id }}
+      pheme_normal_pages_id: ${{ steps.pages-upload.outputs.artifact_id }}
       pheme_manifest_sha256: ${{ steps.pheme_wait.outputs.manifest_sha256 }}
     steps:
       - name: Check out PHEME
@@ -36,6 +37,18 @@ jobs:
       - name: Confirm exact event checkout
         if: ${{ false }} # HELD: independently approve production workflow digest first.
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Recover existing PHEME pending journal before ordinary staging
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs recover-pending
 
       - name: Validate JavaScript
         run: |
@@ -121,6 +134,18 @@ jobs:
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Verify recovered normal overlay before any new request
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs verify-recovered-normal
+
       # All v2 steps are literally disabled until app-specific custody and
       # protected writer review. They cannot be enabled by an external var alone.
       - name: Confirm exact normal public bytes
@@ -177,9 +202,17 @@ jobs:
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
           PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
-          PHEME_NORMAL_PAGES_ARTIFACT_ID: ${{ steps.pages-upload.outputs.artifact-id }}
+          PHEME_NORMAL_PAGES_ARTIFACT_ID: ${{ steps.pages-upload.outputs.artifact_id }}
           PHEME_REQUEST_ARTIFACT_ID: ${{ steps.pheme_request.outputs.artifact-id }}
         run: node scripts/pheme-app-publisher-held.mjs wait-result
+      - name: Upload immutable central timeout evidence
+        if: ${{ false }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pheme-sur-timeout-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pheme-v2-held/timeout.json
+          retention-days: 1
+          if-no-files-found: ignore
 
   # Future protected writer; no access or deployment while literal false.
   publish-pheme-v2-held:
@@ -224,6 +257,8 @@ jobs:
           PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
           PHEME_EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.pheme_manifest_sha256 }}
+          PHEME_NORMAL_PAGES_ARTIFACT_ID: ${{ needs.publish.outputs.pheme_normal_pages_id }}
+          PHEME_REQUEST_ARTIFACT_ID: ${{ needs.publish.outputs.pheme_request_id }}
         run: node scripts/pheme-app-publisher-held.mjs persist-pending-and-stage-overlay
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
@@ -245,3 +280,25 @@ jobs:
           PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pheme-app-publisher-held.mjs verify-live-and-promote
+
+  fresh-normal-timeout-recovery-held:
+    if: ${{ false }}
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ github.sha }}"}
+      - name: Reserve one immutable exact timeout recovery and fresh ordinary dispatch (HELD)
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+          PHEME_RECOVERY_KIND: timeout
+        run: node scripts/pheme-app-publisher-held.mjs reserve-fresh-normal-recovery
