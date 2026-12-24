@@ -193,6 +193,7 @@ if(mode==='stage-prior'||mode==='stage-prior-news'){
  if(!existing.stable)require(genesisApproved&&(await live('sur-v2/stable.json',true)).status===404,'genesis not approved');
  const changed=!existing.stableManifest||existing.stableManifest.files.some(f=>sha256(file(path.join(root,f.path)))!==f.sha256);
  if(!changed)process.exit(0);
+ require((await api('/pages/deployments/'+source)).status==='succeed','exact normal Pages deployment not successful');
  let proof={kind:process.env.PHEME_RECOVERY_KIND,sourceSha:source,mainSha:source,historiesVerified:true,pending:false,reserved:false,elapsedMs:0,normalDeployment:'success',normalLiveExact:true,contentChanged:true};
  if(proof.kind==='timeout'){
   const run=await api('/actions/runs/'+runId+'/attempts/'+attempt);
@@ -210,6 +211,16 @@ if(mode==='stage-prior'||mode==='stage-prior-news'){
   require(response.status===200,'timeout archive unavailable');let size=0,parts=[];for await(const p of response.body){size+=p.length;require(size<=32768,'timeout archive size');parts.push(Buffer.from(p))}const bytes=Buffer.concat(parts);require('sha256:'+sha256(bytes)===item.digest,'timeout digest mismatch');
   const marker=strictJson(singleZipMember(bytes,'timeout.json'));require(marker.sourceSha===source&&marker.runId===runId&&marker.runAttempt===attempt&&marker.reason==='CENTRAL_RESULT_TIMEOUT'&&/^[a-f0-9]{64}$/.test(marker.descriptorSha256),'timeout marker mismatch');
   proof={...proof,elapsedMs:Date.now()-Date.parse(run.run_started_at),workflowPath:run.path,failedStep:step[0].name,failedReason:marker.reason,runHead:run.head_sha};
- }else require(proof.kind==='news','unknown recovery kind');
+ }else{
+  require(proof.kind==='news','unknown recovery kind');
+  const n=await api('/actions/runs/'+runId+'/attempts/'+attempt),latest=await api('/actions/runs/'+runId);
+  for(const r of [n,latest])require(String(r.id)===runId&&String(r.run_attempt)===attempt&&String(r.repository?.id)==='1439118369'&&String(r.head_repository?.id)==='1439118369'&&r.head_branch==='main'&&r.path==='.github/workflows/news-refresh.yml'&&['schedule','push','workflow_dispatch'].includes(r.event),'wrong current news dispatch provenance');
+  const jobs=await api('/actions/runs/'+runId+'/attempts/'+attempt+'/jobs?per_page=100');require(jobs.total_count===jobs.jobs.length&&jobs.jobs.length<=100,'news jobs ambiguous');
+  const intake=jobs.jobs.filter(j=>j.name==='intake');require(intake.length===1&&intake[0].status==='completed'&&intake[0].conclusion==='success'&&intake[0].steps.some(s=>s.name==='Publish the refreshed edition directly'&&s.status==='completed'&&s.conclusion==='success'),'news actual normal deployment not complete');
+  // The scheduler may have committed/rebased news. Its event head is never
+  // signing evidence. Only actual current post-rebase main and live bytes
+  // already verified above authorize a fresh ordinary workflow dispatch.
+  proof={...proof,elapsedMs:Date.now()-Date.parse(n.run_started_at)};
+ }
  const result=await reserveAndDispatch(proof,{store:w,currentHead:async()=>{const b=await api('/branches/main');require(b.protected===true,'main unprotected');return b.commit.sha},dispatch});console.log('PHEME recovery decision '+result);
 }else throw Error('unknown held publisher mode');
