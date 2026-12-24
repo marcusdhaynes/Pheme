@@ -41,6 +41,7 @@ jobs:
           mkdir -p dist/news
           cp index.html styles.css app.js news-engine.js sw.js icon.svg manifest.webmanifest dist/
           cp news/stories.json dist/news/stories.json
+          node scripts/stage-pheme-web-assets.mjs . dist
           node scripts/stage-sur-pages.mjs sur dist
           build_id=$(git rev-parse HEAD)
           [[ "$build_id" =~ ^[0-9a-f]{40}$ ]]
