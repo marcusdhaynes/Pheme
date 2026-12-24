@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {canonical,sha256} from './pheme-sur-protocol.mjs';
+import {canonical,sha256,payload} from './pheme-sur-protocol.mjs';
 import {FILES,planV2,requestFor,resultPath,materialize,stagePriorV2,appPin} from './pheme-content-v2.mjs';
 import {NORMAL,normalProjection,assertNormalParity} from './pheme-v2-exact-evidence.mjs';
 import {pendingRecord} from './pheme-activation-journal.mjs';
@@ -12,7 +12,8 @@ if(!PHEME_APP_ACTIVATION_RELEASED||process.env.PHEME_SUR_V2_ENABLED!=='true'){co
 const require=(v,m)=>{if(!v)throw Error(m)};
 const repo='marcusdhaynes/Pheme',root=path.resolve('.'),temp=path.resolve(process.env.RUNNER_TEMP||''),work=path.join(temp,'pheme-v2-held');
 require(process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY===repo&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REF_PROTECTED==='true'&&temp===process.env.RUNNER_TEMP,'exact protected PHEME runner required');
-const runId=process.env.GITHUB_RUN_ID,attempt=process.env.GITHUB_RUN_ATTEMPT,source=process.env.GITHUB_SHA,build=1000000+Number(process.env.GITHUB_RUN_NUMBER);
+const runId=process.env.GITHUB_RUN_ID,attempt=process.env.GITHUB_RUN_ATTEMPT,build=1000000+Number(process.env.GITHUB_RUN_NUMBER);
+let source=process.env.GITHUB_SHA;
 require(/^[1-9][0-9]*$/.test(runId)&&/^[1-9][0-9]*$/.test(attempt)&&/^[a-f0-9]{40}$/.test(source)&&Number.isSafeInteger(build)&&build<=2147483647,'invalid run metadata');
 const pin=process.env.PHEME_SUR_V2_PUBLIC_SPKI_B64,reviewedOtherPins=JSON.parse(process.env.PHEME_SUR_OTHER_PUBLIC_PINS_JSON||'null');
 require(Array.isArray(reviewedOtherPins),'independently reviewed public pin exclusions required');appPin(pin,reviewedOtherPins);
@@ -24,6 +25,8 @@ function git(args,{binary=false,limit=32*1024*1024}={}){
  const r=spawnSync('git',['-C',root,...args],{encoding:binary?null:'utf8',timeout:30000,maxBuffer:limit,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}});
  require(r.status===0,'Git evidence command failed: '+args[0]);return binary?r.stdout:r.stdout.trim();
 }
+if(mode==='stage-prior-news')source=git(['rev-parse','HEAD']);
+else if(['prepare-source','freeze-request','wait-result'].includes(mode))require(['push','workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME),'ordinary main event required; never sign from scheduled news');
 async function get(url,{api=false,allow404=false,max=25*1024*1024}={}){
  const u=new URL(url);require(u.protocol==='https:'&&!u.username&&!u.password&&!u.port,'invalid fixed HTTPS evidence URL');
  const headers={'User-Agent':'somniel-pheme-held','Cache-Control':'no-cache'};
@@ -77,7 +80,7 @@ async function prepare(createdAt){
 }
 function output(k,v){require(typeof v==='string'&&!/[\r\n]/.test(v)&&['changed','manifest_sha256','descriptor_sha256'].includes(k),'bad output');fs.appendFileSync(process.env.GITHUB_OUTPUT,k+'='+v+'\n')}
 const requestFile=path.join(work,'request.json'),intentFile=path.join(work,'intent.json');
-if(mode==='stage-prior'){
+if(mode==='stage-prior'||mode==='stage-prior-news'){
  const e=await evidence();stagePriorV2({history:e.h.feed,pub:pin,proof:e.proof,dist});
 }else if(mode==='prepare-source'){
  const createdAt=new Date().toISOString().replace(/\.\d{3}Z$/,'Z'),{plan,e}=await prepare(createdAt);
@@ -96,7 +99,7 @@ if(mode==='stage-prior'){
  fs.writeFileSync(requestFile,canonical(request),{flag:'wx'});
 }else if(mode==='wait-result'){
  const q=JSON.parse(file(requestFile)),{plan,e}=await prepare(q.created_at);
- require(plan.changed&&q.source_sha===source&&q.run_id===runId&&q.run_attempt===attempt,'request no longer current');
+ require(plan.changed&&q.source_sha===source&&q.run_id===runId&&q.run_attempt===attempt&&q.descriptor_sha256===sha256(payload(plan.manifest)),'request no longer current');
  const deadline=Date.now()+15*60000;
  let raw=null;
  while(Date.now()<deadline){const r=await get(resultPath(q),{allow404:true,max:256*1024});if(r.status===200){raw=r.raw;break}await new Promise(resolve=>setTimeout(resolve,10000))}
