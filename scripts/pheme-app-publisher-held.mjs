@@ -98,7 +98,7 @@ function writeOverlay(files){
  }catch(e){fs.rmSync(staging,{recursive:true,force:true});throw e;}
 }
 const resumeMarker=path.join(work,'resume.json'),timeoutMarker=path.join(work,'timeout.json');
-function noteResume(action){if(action.action==='overlay'){fs.writeFileSync(resumeMarker,canonical(action.record));return true}return false;}
+function noteResume(action){if(action.action==='overlay'){const raw=Buffer.from(canonical(action.record));if(fs.existsSync(resumeMarker))require(file(resumeMarker).equals(raw),'resume marker changed');else fs.writeFileSync(resumeMarker,raw,{flag:'wx'});return true}return false;}
 async function evidence({normal=false}={}){
  await head();const h=await history(),old=await live('sur/stable.json'),v2=await live('sur-v2/stable.json',true);
  const proof={sourceSha:source,headSha:source,liveSha:source,legacyLiveStatus:old.status,legacyLiveRaw:old.raw,v2LiveStatus:v2.status,v2LiveRaw:v2.raw,genesisApproved,reviewedOtherPins};
