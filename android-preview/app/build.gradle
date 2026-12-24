@@ -4,10 +4,19 @@ def candidateId = providers.gradleProperty('somnielCandidateId').orElse('com.som
 def candidateVersion = providers.gradleProperty('somnielCandidateVersion').orElse('1').get()
 if (!(candidateId in ['com.somniel.pheme.preview', 'com.somniel.pheme.android', 'com.somniel.pheme.android.fixture'])) throw new GradleException('Unexpected application ID')
 if (!(candidateVersion ==~ /[0-9]{1,10}/) || candidateVersion.toLong() < 1 || candidateVersion.toLong() > 2100000000L) throw new GradleException('Invalid incrementing APK versionCode')
+def v2Enabled = providers.gradleProperty('surV2Enabled').orElse('false').get()
+def v2Pin = providers.gradleProperty('surV2PublicKeyB64').orElse('').get()
+if (!(v2Enabled in ['true','false']) || (v2Enabled == 'true' ? !(v2Pin ==~ /[A-Za-z0-9+\/]{122}==/) : v2Pin != '')) throw new GradleException('Invalid held PHEME v2 configuration')
 android {
+ buildFeatures { buildConfig true }
  namespace 'com.somniel.pheme.preview'
  compileSdk 35
- defaultConfig { applicationId candidateId; minSdk 26; targetSdk 35; versionCode candidateVersion.toInteger(); versionName "0.1.${candidateVersion}"; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ defaultConfig { applicationId candidateId; minSdk 26; targetSdk 35; versionCode candidateVersion.toInteger(); versionName "0.1.${candidateVersion}"; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+   buildConfigField 'boolean', 'SUR_V2_ENABLED', v2Enabled
+   buildConfigField 'String', 'SUR_V2_PUBLIC_KEY_B64', '"' + v2Pin + '"'
+   buildConfigField 'String', 'BUNDLED_RELEASE_ID', '"factory"'
+   buildConfigField 'int', 'BUNDLED_BUILD', '0'
+ }
  buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
