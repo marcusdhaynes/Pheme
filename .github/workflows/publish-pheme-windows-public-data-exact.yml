@@ -1,0 +1,150 @@
+name: Publish exact qualified PHEME Windows public-data factory
+on:
+  push:
+    branches: [verify/pheme-windows-public-data-publish]
+    paths: ['.github/workflows/publish-pheme-windows-public-data-exact.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pheme-windows-public-data-v1.0.0-0115432
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-windows-public-data-publish' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Revalidate exact held runtime evidence, ZIP, PE and release absence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $repo='marcusdhaynes/Pheme'
+          $source='0115432429ce71091dff4f52b560ab92674f3fa5'
+          $main='083fcc8a2d6b89d77df5f51021a5c1b8742b603c'
+          $tag='windows-public-data-v1.0.0-0115432'
+          $asset='Pheme-windows-x64-public-data-unsigned.exe'
+          $hash='bf672e6a1768258fccbd9991c665929e6c994f464bcdb985bcf564d79ea92a0b'
+          $size=11622912L
+          $runId=51558959732L
+          $jobId=159349125619L
+          $artifact=17755879381L
+          $evidence=17755894159L
+          $dir=New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/pheme-release-verified"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          function Require([bool]$ok,[string]$message){if(-not $ok){throw $message}}
+          function Api([string]$p){Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/$p" -Headers $headers -Method Get -TimeoutSec 30}
+          function Absent([string]$p){$r=Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/$p" -Headers $headers -Method Get -SkipHttpErrorCheck -TimeoutSec 30;Require ($r.StatusCode -eq 404) "Exact new tag/release not absent: $p"}
+          function Download([string]$p,[string]$out){
+            curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 -H "Authorization: Bearer $env:GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -o $out "https://api.github.com/repos/$repo/$p"
+            if($LASTEXITCODE -ne 0){throw 'Exact authorized artifact/log download failed'}
+          }
+          function Exact([string]$p,[long]$n,[string]$sha){Require ((Get-Item -LiteralPath $p).Length -eq $n -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sha) 'Exact byte check failed'}
+          function Marker([string]$p,[string]$value){Require (Select-String -LiteralPath $p -SimpleMatch $value -Quiet) "Required official qualification marker missing: $value"}
+          function Snapshot{
+            $all=@(Api 'releases?per_page=100')
+            Require ($all.Count -eq 4) 'Known old release set changed'
+            Require (($all.id | Sort-Object) -join ',' -eq '478229049,481687663,482510737,492774716') 'Old release IDs changed'
+            @($all | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;tag_name=$_.tag_name;name=$_.name;body=$_.body;target_commitish=$_.target_commitish;draft=$_.draft;prerelease=$_.prerelease;assets=@($_.assets | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;name=$_.name;size=$_.size;digest=$_.digest;label=$_.label}})}}) | ConvertTo-Json -Depth 8 -Compress
+          }
+          Require ((Api 'git/ref/heads/main').object.sha -eq $main) 'Unexpected app main change; stop'
+          Require ((Api 'releases/latest').id -eq 482510737) 'Official Android latest changed'
+          Absent "releases/tags/$tag";Absent "git/ref/tags/$tag"
+          Snapshot | Set-Content -LiteralPath "$($dir.FullName)/prior-releases.json" -Encoding utf8
+          $r=Api "actions/runs/$runId";$j=Api "actions/jobs/$jobId"
+          Require ($r.id -eq $runId -and $r.head_sha -eq $source -and $r.head_branch -eq 'verify/pheme-windows-live-data-held' -and $r.path -eq '.github/workflows/verify-pheme-windows-factory.yml' -and $r.event -eq 'push' -and $r.run_attempt -eq 1 -and $r.conclusion -eq 'success' -and $j.id -eq $jobId -and $j.run_id -eq $runId -and $j.name -eq 'exact-windows' -and $j.conclusion -eq 'success') 'Exact qualified run or job mismatch'
+          $log="$($dir.FullName)/qualification.log";Download "actions/jobs/$jobId/logs" $log
+          foreach($marker in @("EXACT candidate: $size bytes | SHA256 $hash | Authenticode NotSigned",'test result: ok. 6 passed; 0 failed','PASS actual country, source language, section, search, bookmarks, evidence reader and paper/font/ink controls','PASS actual country/paper/font/ink/section/bookmark settings retained across normal close/relaunch','PASS actual public edition rendered and read; trusted source link marker only, external browser launch intentionally not exercised','"state":"online"','"state":"not-modified"','"state":"cached"',"Artifact ID $artifact","Artifact ID $evidence")){Marker $log $marker}
+          $a=Api "actions/artifacts/$artifact";$e=Api "actions/artifacts/$evidence"
+          Require ($a.id -eq $artifact -and $a.name -eq 'qualified-pheme-windows-data-only-held' -and $a.workflow_run.id -eq $runId -and $a.workflow_run.head_sha -eq $source -and $a.digest -eq 'sha256:78a07ce0c6ca50856729a1f2cca95de1e84697b6b6ae5390a74c913506614387' -and $a.size_in_bytes -eq 4016946 -and -not $a.expired) 'Exact EXE artifact provenance mismatch'
+          Require ($e.id -eq $evidence -and $e.name -eq 'pheme-public-data-proof' -and $e.workflow_run.id -eq $runId -and $e.workflow_run.head_sha -eq $source -and $e.digest -eq 'sha256:0a12b5447b69412a3184f479d8f0bea3ceb1eab8da8d179ee5247e795d0ccac9' -and $e.size_in_bytes -eq 898 -and -not $e.expired) 'Exact metadata artifact provenance mismatch'
+          $zip="$($dir.FullName)/held.zip";$proof="$($dir.FullName)/proof.zip"
+          Download "actions/artifacts/$artifact/zip" $zip;Download "actions/artifacts/$evidence/zip" $proof
+          Exact $zip 4016946 '78a07ce0c6ca50856729a1f2cca95de1e84697b6b6ae5390a74c913506614387'
+          Exact $proof 898 '0a12b5447b69412a3184f479d8f0bea3ceb1eab8da8d179ee5247e795d0ccac9'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[IO.Compression.ZipFile]::OpenRead($zip)
+          try{
+            Require ($z.Entries.Count -eq 1 -and $z.Entries[0].FullName -eq $asset -and $z.Entries[0].Length -eq $size) 'Unexpected EXE artifact structure'
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($z.Entries[0],"$($dir.FullName)/$asset",$false)
+          }finally{$z.Dispose()}
+          $z=[IO.Compression.ZipFile]::OpenRead($proof)
+          try{
+            $states=@{'first-public-feed-receipt.json'='online';'refresh-public-feed-receipt.json'='not-modified';'public-feed-receipt.json'='cached'}
+            Require ($z.Entries.Count -eq 3) 'Unexpected public proof structure'
+            foreach($entry in $z.Entries){
+              Require ($states.ContainsKey($entry.FullName) -and $entry.Length -lt 4096) 'Unexpected receipt'
+              $reader=[IO.StreamReader]::new($entry.Open());try{$v=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()}
+              Require ($v.state -eq $states[$entry.FullName] -and $v.updated -eq '2026-12-24T08:00:15.968708+00:00' -and $v.sha256 -eq '02b084ab393a77935e3fdce46d0ff9d58ea28135b79e4e8258af5ca8de5a3188' -and $v.digest -eq $v.sha256 -and $v.count -eq 1400 -and $v.bytes -eq 8008395) 'Exact public receipt mismatch'
+            }
+          }finally{$z.Dispose()}
+          $exe="$($dir.FullName)/$asset"
+          Exact $exe $size $hash
+          Require ((Get-AuthenticodeSignature -LiteralPath $exe).Status -eq 'NotSigned') 'Unsigned Authenticode expected'
+          $b=[IO.File]::ReadAllBytes($exe);$pe=[BitConverter]::ToInt32($b,0x3c);$opt=$pe+24
+          Require ($b[0] -eq 0x4d -and $b[1] -eq 0x5a -and $pe -ge 64 -and $pe -lt ($b.Length-256) -and [BitConverter]::ToUInt32($b,$pe) -eq 0x00004550 -and [BitConverter]::ToUInt16($b,$pe+4) -eq 0x8664 -and [BitConverter]::ToUInt16($b,$opt) -eq 0x20b -and [BitConverter]::ToUInt16($b,$opt+68) -eq 2 -and [BitConverter]::ToUInt32($b,$opt+108) -ge 5 -and [BitConverter]::ToUInt32($b,$opt+144) -eq 0 -and [BitConverter]::ToUInt32($b,$opt+148) -eq 0) 'AMD64 unsigned PE32+ GUI expected'
+          Write-Host "PASS exact held unsigned PE $size bytes SHA256 $hash and all public data receipts"
+      - name: Create exact distinct draft, verify redownload, publish nonlatest and verify public bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $repo='marcusdhaynes/Pheme'
+          $source='0115432429ce71091dff4f52b560ab92674f3fa5'
+          $main='083fcc8a2d6b89d77df5f51021a5c1b8742b603c'
+          $tag='windows-public-data-v1.0.0-0115432'
+          $asset='Pheme-windows-x64-public-data-unsigned.exe'
+          $hash='bf672e6a1768258fccbd9991c665929e6c994f464bcdb985bcf564d79ea92a0b'
+          $size=11622912L
+          $dir="$env:RUNNER_TEMP/pheme-release-verified"
+          $exe="$dir/$asset"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+          function Require([bool]$ok,[string]$message){if(-not $ok){throw $message}}
+          function Api([string]$p){Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/$p" -Headers $headers -Method Get -TimeoutSec 30}
+          function Absent([string]$p){$r=Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/$p" -Headers $headers -Method Get -SkipHttpErrorCheck -TimeoutSec 30;Require ($r.StatusCode -eq 404) "Exact new tag/release not absent: $p"}
+          function Exact([string]$p){Require ((Get-Item -LiteralPath $p).Length -eq $size -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq $hash -and (Get-AuthenticodeSignature -LiteralPath $p).Status -eq 'NotSigned') 'Exact unsigned executable mismatch'}
+          function Snapshot{
+            $all=@(Api 'releases?per_page=100' | Where-Object {$_.tag_name -ne $tag})
+            Require ($all.Count -eq 4) 'Old release set changed'
+            @($all | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;tag_name=$_.tag_name;name=$_.name;body=$_.body;target_commitish=$_.target_commitish;draft=$_.draft;prerelease=$_.prerelease;assets=@($_.assets | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;name=$_.name;size=$_.size;digest=$_.digest;label=$_.label}})}}) | ConvertTo-Json -Depth 8 -Compress
+          }
+          $prior=(Get-Content -LiteralPath "$dir/prior-releases.json" -Raw).Trim()
+          Require ((Snapshot) -eq $prior -and (Api 'releases/latest').id -eq 482510737 -and (Api 'git/ref/heads/main').object.sha -eq $main) 'Existing release/main changed before action'
+          Absent "releases/tags/$tag";Absent "git/ref/tags/$tag";Exact $exe
+          $notes=@'
+          Portable Windows x64 public-news reader. Download and run this single EXE; Microsoft Edge WebView2 Runtime must already be installed. This executable is unsigned (Authenticode NotSigned); Windows may show a SmartScreen warning. No companion files or installation are required.
+
+          Current public news is retrieved from PHEME’s fixed canonical HTTPS JSON feed once per launch, with a conditional ETag check and validated local offline edition fallback. The reader displays collection time and whether the saved edition is being used. Verified in actual Windows WebView2 with 1,400 genuine public events, exact 304 unchanged check, offline retention and local reading preferences. No background polling. Source reports retain their original attribution; structural and origin checks do not independently establish the news claims.
+
+          The app interface is immutable and embedded; no remote executable code or native auto-updater. Account sign-in remains web-only. Remote images/fonts are not downloaded. HTTPS source links require an explicit user click; the trusted-click boundary was tested, but launching a real publisher in the system browser was not exercised in qualification.
+
+          Exact qualified binary: 11,622,912 bytes, SHA-256 bf672e6a1768258fccbd9991c665929e6c994f464bcdb985bcf564d79ea92a0b. Windows runtime evidence: Actions run 51558959732, job 159349125619. Existing official Android release and live website remain unchanged.
+          '@
+          $notes | Set-Content -LiteralPath "$dir/notes.md" -Encoding utf8
+          gh release create $tag $exe --repo $repo --target $source --title 'PHEME Windows x64 — unsigned public-news reader' --notes-file "$dir/notes.md" --draft --latest=false
+          if($LASTEXITCODE -ne 0){throw 'Draft creation failed; do not overwrite or repeat'}
+          $draft=gh release view $tag --repo $repo --json isDraft,isPrerelease,tagName,targetCommitish,assets | ConvertFrom-Json
+          Require ($LASTEXITCODE -eq 0 -and $draft.isDraft -and -not $draft.isPrerelease -and $draft.tagName -eq $tag -and $draft.targetCommitish -eq $source -and @($draft.assets).Count -eq 1 -and $draft.assets[0].name -eq $asset -and $draft.assets[0].size -eq $size) 'Exact draft metadata mismatch'
+          $dest=New-Item -ItemType Directory -Path "$dir/draft-redownload"
+          gh release download $tag --repo $repo --pattern $asset --dir $dest.FullName
+          if($LASTEXITCODE -ne 0){throw 'Draft download failed'}
+          Exact "$($dest.FullName)/$asset"
+          Require ((Snapshot) -eq $prior -and (Api 'releases/latest').id -eq 482510737 -and (Api 'git/ref/heads/main').object.sha -eq $main) 'Existing release/main changed before publish'
+          gh release edit $tag --repo $repo --draft=false --latest=false
+          if($LASTEXITCODE -ne 0){throw 'Publish failed or ambiguous; inspect, never resend'}
+          $public=Api "releases/tags/$tag"
+          Require (-not $public.draft -and -not $public.prerelease -and $public.tag_name -eq $tag -and $public.target_commitish -eq $source -and @($public.assets).Count -eq 1 -and $public.assets[0].name -eq $asset -and $public.assets[0].size -eq $size -and $public.assets[0].digest -eq "sha256:$hash" -and (Api "git/ref/tags/$tag").object.sha -eq $source) 'Public tag/release/asset mismatch'
+          $url="https://github.com/$repo/releases/download/$tag/$asset"
+          Require ($public.assets[0].browser_download_url -eq $url) 'Unexpected public download URL'
+          curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 -o "$dir/public.exe" $url
+          if($LASTEXITCODE -ne 0){throw 'Public redownload failed; do not republish'}
+          Exact "$dir/public.exe"
+          Require ((Snapshot) -eq $prior -and (Api 'releases/latest').id -eq 482510737 -and (Api 'git/ref/heads/main').object.sha -eq $main) 'Existing old release/latest/main changed'
+          Write-Host "PASS public exact unsigned EXE $size bytes SHA256 $hash, tag exact source, old releases/latest/main unchanged: $url"
+      - if: always()
+        shell: pwsh
+        run: Remove-Item "$env:RUNNER_TEMP/pheme-release-verified" -Recurse -Force -ErrorAction SilentlyContinue
