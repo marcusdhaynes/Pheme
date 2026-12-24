@@ -1,0 +1,166 @@
+name: Pheme offline standalone Windows candidate
+on:
+  push:
+    branches: [verify/pheme-windows-factory]
+    paths: ['windows-factory-candidate/**', '.github/workflows/verify-pheme-windows-factory.yml']
+permissions:
+  contents: read
+jobs:
+  exact-windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Build embedded candidate (no install or release)
+        shell: bash
+        run: |
+          node --check app.js
+          node --check news-engine.js
+          node --check updates/updates.js
+          node --test scripts/stage-pheme-web-assets.test.mjs tests/scoped-updates.test.cjs
+          cd windows-factory-candidate
+          npx --yes @tauri-apps/cli@2 icon ../icon.svg
+          cargo build --release --manifest-path src-tauri/Cargo.toml
+          cargo test --release --manifest-path src-tauri/Cargo.toml factory_tests
+          mkdir -p dist
+          cp src-tauri/target/release/pheme-factory.exe dist/Pheme-windows-x64-local-factory-unsigned.exe
+          python -c "from pathlib import Path;import struct;p=Path('dist/Pheme-windows-x64-local-factory-unsigned.exe');d=p.read_bytes();assert len(d)>1000000 and d[:2]==b'MZ' and d[struct.unpack_from('<I',d,60)[0]:][:4]==b'PE\\0\\0'"
+      - name: Pin and isolate candidate single EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $source = @(Get-ChildItem -LiteralPath 'windows-factory-candidate/dist' -Recurse -File)
+          if ($source.Count -ne 1 -or $source[0].Name -ne 'Pheme-windows-x64-local-factory-unsigned.exe' -or $source[0].Length -lt 1000000) { throw 'Expected only one portable EXE' }
+          $dir = Join-Path $env:RUNNER_TEMP 'exact-single-pheme'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item -LiteralPath $source[0].FullName -Destination $dir
+          $exe = Join-Path $dir $source[0].Name
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $signature=Get-AuthenticodeSignature -LiteralPath $exe
+          Write-Host "EXACT candidate EXE: $($source[0].Name) | $($source[0].Length) bytes | SHA256 $hash | Authenticode $($signature.Status)"
+          "EXACT_EXE=$exe" | Out-File -Append $env:GITHUB_ENV
+          "EXACT_EXE_SHA=$hash" | Out-File -Append $env:GITHUB_ENV
+      - name: Isolate EXE and installed WebView2 runtime from network; verify factory window and clean exit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = $env:EXACT_EXE
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:EXACT_EXE_SHA) { throw 'EXE changed between steps' }
+          $dir = Split-Path -Parent $exe
+          if (@(Get-ChildItem -LiteralPath $dir -Recurse -File).Count -ne 1) { throw 'Unexpected companion file before launch' }
+          $runtime = @(Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue)
+          $runtime += @(Get-ChildItem -LiteralPath "$env:ProgramFiles\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue)
+          $runtime = @($runtime | Sort-Object FullName -Unique)
+          if ($runtime.Count -lt 1) { throw 'System WebView2 runtime not found; cannot isolate/qualify' }
+          $rules = @()
+          $oldProfiles = @(Get-NetFirewallProfile | Select-Object Name,Enabled)
+          $p = $null
+          $evidence = Join-Path $env:RUNNER_TEMP 'windows-render-evidence'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          try {
+            Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+            $programs = @($exe) + @($runtime | ForEach-Object FullName)
+            foreach ($program in $programs) {
+              $name = 'SUR-qualification-' + [guid]::NewGuid().ToString()
+              New-NetFirewallRule -Name $name -DisplayName $name -Direction Outbound -Action Block -Program $program -Profile Any -Enabled True | Out-Null
+              $rules += $name
+              $rule = Get-NetFirewallRule -Name $name
+              if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block') { throw 'Cannot prove outbound block for app or browser runtime' }
+            }
+            if (@(Get-NetFirewallProfile | Where-Object Enabled -ne 'True').Count -ne 0) { throw 'Firewall profiles not enabled' }
+            $profile = Join-Path $env:RUNNER_TEMP ('fresh-webview-' + [guid]::NewGuid())
+            $env:WEBVIEW2_USER_DATA_FOLDER = $profile
+            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--disable-background-networking --disable-component-update --disable-sync --remote-debugging-port=19222 --remote-debugging-address=127.0.0.1'
+            # Ephemeral hosted runner, empty app data, no user credential, same single file.
+            $p = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+            $deadline = (Get-Date).AddSeconds(65)
+            $rendered = $false
+            $round = 0
+            do {
+              Start-Sleep -Seconds 2
+              $p.Refresh()
+              $round++
+              Write-Host "Observation $round PID $($p.Id), HWND $($p.MainWindowHandle), title '$($p.MainWindowTitle)'"
+              if ($p.HasExited) { throw "App exited before rendering, exit $($p.ExitCode)" }
+              if ($p.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+              $root = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+              if ($null -eq $root) { continue }
+              $desc = $root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+              $names = @()
+              foreach ($node in $desc) {
+                try { if (!$node.Current.IsOffscreen -and $node.Current.Name) { $names += $node.Current.Name } } catch {}
+              }
+              Write-Host "UIA visible names ($($names.Count)): $((@($names | Sort-Object -Unique | Select-Object -First 25)) -join ' | ')"
+              $meaningful = @($names | Where-Object { $_ -match '(?i)\b(Pheme|Choose countries|Bookmarks|Settings|Today|Archive)\b' } | Sort-Object -Unique)
+              if ($p.MainWindowHandle -ne [IntPtr]::Zero) { Write-Host "Native window found; actual newspaper requires reader fixture proof"; $rendered=$true }
+            } until ($rendered -or (Get-Date) -gt $deadline)
+            node windows-factory-candidate/windows-proof.mjs first
+            if ($LASTEXITCODE -ne 0) { throw 'Actual reader and settings fixture failed' }
+            # Actual WebView2 child processes and local DevTools target URL only; compiled assets have no extracted files.
+            Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object ProcessId,ParentProcessId,ExecutablePath | Format-Table -AutoSize | Out-String | Write-Host
+            try {
+              $targets = Invoke-RestMethod -Uri 'http://127.0.0.1:19222/json/list' -TimeoutSec 3
+              $targets | Select-Object id,type,title,url | ConvertTo-Json -Depth 4 | Tee-Object -FilePath "$evidence\webview-targets.json" | Write-Host
+            } catch { Write-Host "Local diagnostic DevTools endpoint unavailable: $($_.Exception.Message)" }
+            try {
+              Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+              Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SurWindowCapture {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left,Top,Right,Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out RECT rect);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+          }
+          '@
+              $p.Refresh()
+              $rect = New-Object SurWindowCapture+RECT
+              $hwnd = $p.MainWindowHandle
+              if ($hwnd -ne [IntPtr]::Zero -and [SurWindowCapture]::IsWindowVisible($hwnd) -and [SurWindowCapture]::GetWindowRect($hwnd,[ref]$rect)) {
+                $width = $rect.Right-$rect.Left
+                $height = $rect.Bottom-$rect.Top
+                if ($width -gt 10 -and $height -gt 10 -and $width -lt 4000 -and $height -lt 4000) {
+                  $bmp = New-Object System.Drawing.Bitmap($width,$height)
+                  $g = [System.Drawing.Graphics]::FromImage($bmp)
+                  $g.CopyFromScreen($rect.Left,$rect.Top,0,0,$bmp.Size)
+                  $bmp.Save("$evidence\window.png",[System.Drawing.Imaging.ImageFormat]::Png)
+                  $g.Dispose(); $bmp.Dispose()
+                  Write-Host "Captured actual visible window $width x $height"
+                }
+              }
+            } catch { Write-Host "Window screenshot unavailable: $($_.Exception.Message)" }
+            if (!$rendered) { throw 'Meaningful rendered UI not verified; exact EXE not qualified' }
+            if (!$targets -or !(@($targets | Where-Object { $_.url -eq 'http://sur.localhost/index.html' }).Count)) { throw 'Rendered page did not use exact local SUR factory origin' }
+            Write-Host "PASS: exact EXE launched offline from directory with no companion files; system WebView2 runtime only."
+            if (!$p.CloseMainWindow()) { throw 'App did not accept close request' }
+            if (!$p.WaitForExit(15000)) { throw 'App failed graceful exit' }
+            if ($p.ExitCode -ne 0) { throw "App exited with code $($p.ExitCode)" }
+            Write-Host 'PASS: normal window close and exit code 0'
+            $p = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+            node windows-factory-candidate/windows-proof.mjs restart
+            if ($LASTEXITCODE -ne 0) { throw 'Restored newspaper settings proof failed' }
+            if (!$p.CloseMainWindow() -or !$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Relaunch close failed' }
+            "Offline factory launch and clean close verified for SHA-256 $env:EXACT_EXE_SHA; system WebView2 runtime required. Synthetic fixture-only reader controls, no actual news API/auth/desktop updater. Not live news parity." | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            foreach ($name in $rules) { Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue }
+            foreach ($old in $oldProfiles) { Set-NetFirewallProfile -Profile $old.Name -Enabled $old.Enabled -ErrorAction SilentlyContinue }
+          }
+      - name: Attach synthetic Windows diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exact-windows-render-evidence
+          path: ${{ runner.temp }}/windows-render-evidence/
+          if-no-files-found: ignore
+      - name: Save held local-only unsigned candidate for review (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualified-windows-factory-only
+          path: windows-factory-candidate/dist/Pheme-windows-x64-local-factory-unsigned.exe
+          if-no-files-found: error
