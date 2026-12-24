@@ -1,0 +1,40 @@
+name: Official PHEME v2 debug-only runtime qualification
+on:
+  push:
+    branches: [verify/pheme-official-v2-debug-runtime]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-official-v2-debug-runtime'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Disposable debug source and v2 fixture
+        run: bash scripts/pheme-official-v2-debug-build.sh
+      - name: Runner acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Real official source v2 activation, settings persistence and no runtime news change
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          script: bash scripts/pheme-official-v2-debug-qualify.sh
