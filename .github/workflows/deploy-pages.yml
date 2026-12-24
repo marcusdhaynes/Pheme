@@ -67,6 +67,7 @@ jobs:
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -126,6 +127,7 @@ jobs:
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -144,6 +146,7 @@ jobs:
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -165,6 +168,7 @@ jobs:
         timeout-minutes: 18
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -208,6 +212,7 @@ jobs:
       - name: Future persist immutable objects/releases and pending journal, then stage candidate
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -227,6 +232,7 @@ jobs:
       - name: Future verify actual complete public bytes before promoting stable history pointer
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
