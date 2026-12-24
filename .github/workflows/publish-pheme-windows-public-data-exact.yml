@@ -47,9 +47,12 @@ jobs:
           function Exact([string]$p,[long]$n,[string]$sha){Require ((Get-Item -LiteralPath $p).Length -eq $n -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq $sha) 'Exact byte check failed'}
           function Marker([string]$p,[string]$value){Require (Select-String -LiteralPath $p -SimpleMatch $value -Quiet) "Required official qualification marker missing: $value"}
           function Snapshot{
-            $all=@(Api 'releases?per_page=100')
-            Require ($all.Count -eq 4) 'Known old release set changed'
-            Require (($all.id | Sort-Object) -join ',' -eq '478229049,481687663,482510737,492774716') 'Old release IDs changed'
+            $raw=gh api "repos/$repo/releases?per_page=100"
+            Require ($LASTEXITCODE -eq 0) 'Old release list failed'
+            $all=@($raw | ConvertFrom-Json)
+            Require ($all.Count -ge 4 -and $all.Count -lt 100) 'Old release list incomplete'
+            foreach($known in @(478229049L,481687663L,482510737L,492774716L)){Require (@($all | Where-Object id -eq $known).Count -eq 1) 'Known old release missing'}
+            Require (@($all | Where-Object tag_name -eq $tag).Count -eq 0) 'Exact new tag already in release list'
             @($all | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;tag_name=$_.tag_name;name=$_.name;body=$_.body;target_commitish=$_.target_commitish;draft=$_.draft;prerelease=$_.prerelease;assets=@($_.assets | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;name=$_.name;size=$_.size;digest=$_.digest;label=$_.label}})}}) | ConvertTo-Json -Depth 8 -Compress
           }
           Require ((Api 'git/ref/heads/main').object.sha -eq $main) 'Unexpected app main change; stop'
@@ -108,13 +111,19 @@ jobs:
           function Absent([string]$p){$r=Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/$p" -Headers $headers -Method Get -SkipHttpErrorCheck -TimeoutSec 30;Require ($r.StatusCode -eq 404) "Exact new tag/release not absent: $p"}
           function Exact([string]$p){Require ((Get-Item -LiteralPath $p).Length -eq $size -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq $hash -and (Get-AuthenticodeSignature -LiteralPath $p).Status -eq 'NotSigned') 'Exact unsigned executable mismatch'}
           function Snapshot{
-            $all=@(Api 'releases?per_page=100' | Where-Object {$_.tag_name -ne $tag})
-            Require ($all.Count -eq 4) 'Old release set changed'
+            $raw=gh api "repos/$repo/releases?per_page=100"
+            Require ($LASTEXITCODE -eq 0) 'Old release list failed'
+            $complete=@($raw | ConvertFrom-Json)
+            Require ($complete.Count -ge 4 -and $complete.Count -lt 100) 'Old release list incomplete'
+            $all=@($complete | Where-Object {$_.tag_name -ne $tag})
+            foreach($known in @(478229049L,481687663L,482510737L,492774716L)){Require (@($all | Where-Object id -eq $known).Count -eq 1) 'Known old release missing'}
             @($all | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;tag_name=$_.tag_name;name=$_.name;body=$_.body;target_commitish=$_.target_commitish;draft=$_.draft;prerelease=$_.prerelease;assets=@($_.assets | Sort-Object id | ForEach-Object {[ordered]@{id=$_.id;name=$_.name;size=$_.size;digest=$_.digest;label=$_.label}})}}) | ConvertTo-Json -Depth 8 -Compress
           }
           $prior=(Get-Content -LiteralPath "$dir/prior-releases.json" -Raw).Trim()
           Require ((Snapshot) -eq $prior -and (Api 'releases/latest').id -eq 482510737 -and (Api 'git/ref/heads/main').object.sha -eq $main) 'Existing release/main changed before action'
           Absent "releases/tags/$tag";Absent "git/ref/tags/$tag";Exact $exe
+          $raw=gh api "repos/$repo/releases?per_page=100"
+          Require ($LASTEXITCODE -eq 0 -and @($raw | ConvertFrom-Json | Where-Object tag_name -eq $tag).Count -eq 0) 'Exact new draft must not already exist'
           $notes=@'
           Portable Windows x64 public-news reader. Download and run this single EXE; Microsoft Edge WebView2 Runtime must already be installed. This executable is unsigned (Authenticode NotSigned); Windows may show a SmartScreen warning. No companion files or installation are required.
 
