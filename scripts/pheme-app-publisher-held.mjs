@@ -43,6 +43,10 @@ async function get(url,{api=false,allow404=false,max=25*1024*1024}={}){
  return {status:200,raw:Buffer.concat(parts)};
 }
 const api=async p=>JSON.parse((await get('https://api.github.com/repos/'+repo+p,{api:true,max:2*1024*1024})).raw);
+async function artifact(id,name){
+ require(/^[1-9][0-9]*$/.test(id),'artifact ID');const a=await api('/actions/artifacts/'+id);
+ require(String(a.id)===id&&a.name===name&&a.expired===false&&/^sha256:[a-f0-9]{64}$/.test(a.digest)&&String(a.workflow_run?.id)===runId&&a.workflow_run?.head_sha===source,'exact artifact metadata mismatch');return a;
+}
 const live=async(p,allow404=false)=>get('https://marcusdhaynes.github.io/Pheme/'+p.split('/').map(encodeURIComponent).join('/')+'?sur-verify='+source,{allow404});
 async function head(){
  const b=await api('/branches/main');require(b.protected===true&&b.commit?.sha===source&&git(['rev-parse','HEAD'])===source&&git(['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===source,'protected exact main moved');
@@ -110,8 +114,11 @@ if(mode==='stage-prior'||mode==='stage-prior-news'){
  require(raw,'CENTRAL_RESULT_TIMEOUT');
  await head();const h=await history();require(h.sha===e.h.sha,'history moved during signing wait');
  const candidate=path.join(work,'candidate-overlay');materialize(plan,raw,candidate);
+ const pagesId=process.env.PHEME_NORMAL_PAGES_ARTIFACT_ID,requestId=process.env.PHEME_REQUEST_ARTIFACT_ID;
+ const pages=await artifact(pagesId,'github-pages-'+runId+'-'+attempt),req=await artifact(requestId,'pheme-sur-request-'+runId+'-'+attempt);
+ const workflowDigest='sha256:'+sha256(file(path.join(root,'.github/workflows/deploy-pages.yml')));require(workflowDigest===process.env.PHEME_SUR_APPROVED_WORKFLOW_SHA256,'independently approved app workflow digest mismatch');
  fs.writeFileSync(path.join(work,'signed-result.json'),raw,{flag:'wx'});
- fs.writeFileSync(path.join(work,'pending-preview.json'),canonical(pendingRecord({request:q,raw,pin,priorRaw:e.proof.v2LiveRaw,legacyRaw:e.proof.legacyLiveRaw,historySha:e.h.sha,normalInventoryDigest:e.normalInventoryDigest,pagesArtifactId:process.env.PHEME_NORMAL_PAGES_ARTIFACT_ID})),{flag:'wx'});
+ fs.writeFileSync(path.join(work,'pending-preview.json'),canonical(pendingRecord({request:q,raw,pin,priorRaw:e.proof.v2LiveRaw,legacyRaw:e.proof.legacyLiveRaw,historySha:e.h.sha,normalInventoryDigest:e.normalInventoryDigest,pagesArtifactId:pagesId,pagesArtifactDigest:pages.digest,requestArtifactId:requestId,requestArtifactDigest:req.digest,workflowDigest})),{flag:'wx'});
  output('manifest_sha256',sha256(raw));output('descriptor_sha256',q.descriptor_sha256);
 }else if(['persist-pending-and-stage-overlay','verify-live-and-promote','recover-pending','reserve-fresh-normal-recovery'].includes(mode)){
  // The exact protected Git CAS writer and recovery dispatch remain deliberately
