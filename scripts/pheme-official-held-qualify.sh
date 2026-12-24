@@ -6,6 +6,8 @@ PKG=com.somniel.pheme.android
 out="$RUNNER_TEMP/pheme-official-held"
 test -s "$out/original.apk";test -s "$out/candidate.apk"
 adb wait-for-device
+echo "Exact test emulator API $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+sha256sum "$out/original.apk" "$out/candidate.apk"
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell settings put system accelerometer_rotation 0
