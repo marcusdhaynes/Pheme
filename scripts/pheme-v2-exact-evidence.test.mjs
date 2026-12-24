@@ -19,6 +19,8 @@ test('reject modified live, stale run , artifact spoof, main races and unauthori
  for(const mutate of [
   e=>e.live.set('app.js',Buffer.from('tamper')),
   e=>e.normalArtifact.set('news/stories.json',Buffer.from('stale')),
+  e=>e.live.delete('updates/updates.css'),
+  e=>e.normalArtifact.delete('data/countries.json'),
   e=>e.run.checkoutSha='a'.repeat(40),
   e=>e.run.event='schedule',
   e=>e.run.workflowPath='.github/workflows/news-refresh.yml',
