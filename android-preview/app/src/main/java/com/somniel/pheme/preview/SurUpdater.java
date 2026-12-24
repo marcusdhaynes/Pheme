@@ -19,7 +19,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public final class SurUpdater {
-  static final SurChannel CHANNEL=SurChannel.select(BuildConfig.SUR_V2_ENABLED,BuildConfig.SUR_V2_PUBLIC_KEY_B64);
+  static final SurChannel CHANNEL=SurChannel.select(BuildConfig.SUR_V2_ENABLED,BuildConfig.SUR_V2_PUBLIC_KEY_B64,BuildConfig.SUR_V2_OTHER_PINS_B64);
   static final String MANIFEST_URL=CHANNEL.manifestUrl;
   static final String KEY_ID=CHANNEL.keyId;
   static final String PUBLIC_KEY_B64=CHANNEL.pin;
