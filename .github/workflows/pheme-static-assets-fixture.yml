@@ -1,0 +1,17 @@
+name: Isolated PHEME missing static assets qualification
+on:
+  push:
+    branches: [verify/pheme-missing-static-assets]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.ref == 'refs/heads/verify/pheme-missing-static-assets'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/stage-pheme-web-assets.test.mjs tests/scoped-updates.test.cjs
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
