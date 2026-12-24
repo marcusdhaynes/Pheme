@@ -5,6 +5,9 @@ on:
     paths: ['windows-factory-candidate/**', '.github/workflows/verify-pheme-windows-factory.yml']
 permissions:
   contents: read
+concurrency:
+  group: pheme-held-windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   exact-windows:
     if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-windows-live-data-held'
@@ -67,6 +70,14 @@ jobs:
             if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Candidate bytes changed' }
             if (@(Get-ChildItem -LiteralPath $dir -Recurse -File).Count -ne 1) { throw 'Unexpected companion file' }
             $script:p=Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+            $deadline=(Get-Date).AddSeconds(75)
+            do {
+              Start-Sleep -Seconds 2
+              $script:p.Refresh()
+              if($script:p.HasExited){throw "Exact native process exited before UI: exit $($script:p.ExitCode)"}
+              if($script:p.MainWindowHandle -ne [IntPtr]::Zero){Write-Host "Native window PID $($script:p.Id), title $($script:p.MainWindowTitle)"; break}
+            } until((Get-Date) -gt $deadline)
+            if($script:p.MainWindowHandle -eq [IntPtr]::Zero){throw "Main window not visible after 75s"}
           }
           try {
             Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
