@@ -8,7 +8,11 @@ import {NORMAL,normalProjection,assertNormalParity} from './pheme-v2-exact-evide
 import {pendingRecord} from './pheme-activation-journal.mjs';
 const PHEME_APP_ACTIVATION_RELEASED=false;
 const PHEME_HISTORY_WRITER_RELEASED=false;
-if(!PHEME_APP_ACTIVATION_RELEASED||process.env.PHEME_SUR_V2_ENABLED!=='true'){console.log('PHEME app v2 publisher held; no network/history/publication access');process.exit(0)}
+const mode=process.argv[2],preserveMode=['stage-prior','stage-prior-news','recover-pending'].includes(mode);
+// After first production activation prior-feed preservation remains enabled even
+// while all new signing/publication is disabled. These are distinct switches.
+const selectedFlag=preserveMode?process.env.PHEME_SUR_V2_PRESERVE_ENABLED:process.env.PHEME_SUR_V2_ENABLED;
+if(!PHEME_APP_ACTIVATION_RELEASED||selectedFlag!=='true'){console.log('PHEME app v2 publisher held; no network/history/publication access');process.exit(0)}
 const require=(v,m)=>{if(!v)throw Error(m)};
 const repo='marcusdhaynes/Pheme',root=path.resolve('.'),temp=path.resolve(process.env.RUNNER_TEMP||''),work=path.join(temp,'pheme-v2-held');
 require(process.env.RUNNER_ENVIRONMENT==='github-hosted'&&process.env.GITHUB_REPOSITORY===repo&&process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REF_PROTECTED==='true'&&temp===process.env.RUNNER_TEMP,'exact protected PHEME runner required');
@@ -18,7 +22,7 @@ require(/^[1-9][0-9]*$/.test(runId)&&/^[1-9][0-9]*$/.test(attempt)&&/^[a-f0-9]{4
 const pin=process.env.PHEME_SUR_V2_PUBLIC_SPKI_B64,reviewedOtherPins=JSON.parse(process.env.PHEME_SUR_OTHER_PUBLIC_PINS_JSON||'null');
 require(Array.isArray(reviewedOtherPins),'independently reviewed public pin exclusions required');appPin(pin,reviewedOtherPins);
 const genesisApproved=process.env.PHEME_SUR_V2_GENESIS_APPROVED==='true';
-const mode=process.argv[2],dist=path.join(root,'dist');
+const dist=path.join(root,'dist');
 fs.mkdirSync(work,{recursive:true,mode:0o700});
 const file=p=>{require(fs.lstatSync(p).isFile(),'regular file required');return fs.readFileSync(p)};
 function git(args,{binary=false,limit=32*1024*1024}={}){
