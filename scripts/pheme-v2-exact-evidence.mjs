@@ -1,7 +1,8 @@
 // Standalone fail-closed evidence policy fixture; no API calls, signing or production activation.
 import {buildManifest,sha256,payload,canonical,verify,validate} from './pheme-sur-protocol.mjs';
 import {FILES,BASE,KEY_ID,appPin} from './pheme-content-v2.mjs';
-export const NORMAL=['app.js','icon.svg','index.html','manifest.webmanifest','news-engine.js','news/stories.json','styles.css','sw.js'];
+// Current live workflow omits data and updates, which is intentionally not sufficient.
+export const NORMAL=[...FILES,'news/stories.json','sw.js'].sort();
 const ok=(v,m)=>{if(!v)throw Error(m)};
 const hex=/^[a-f0-9]{40}$/, digest=/^sha256:[a-f0-9]{64}$/;
 const exact=(a,b)=>a instanceof Map&&b instanceof Map&&a.size===b.size&&[...a].every(([p,v])=>Buffer.isBuffer(v)&&Buffer.isBuffer(b.get(p))&&v.equals(b.get(p)));
