@@ -46,8 +46,8 @@ export function createOfficialPhemeEvidence({fetchImpl=fetch,readToken=null,read
   for(const [p,b] of expected){const r=await publicFile(p,source);if(r.status!==200||!r.raw.equals(b))return false;}return true;
  }
  async function main(){const q=await json('/branches/main');assert(q.protected===true&&SHA.test(q.commit?.sha),'PHEME main unprotected');return q.commit.sha}
- async function workflowSource(source){
-  const b=await readSource('.github/workflows/deploy-pages.yml',source);assert(Buffer.isBuffer(b)&&'sha256:'+sha256(b)===approvedWorkflowDigest,'unapproved ordinary workflow source');
+ async function workflowSource(source,expectedDigest=approvedWorkflowDigest){
+  const b=await readSource('.github/workflows/deploy-pages.yml',source);assert(Buffer.isBuffer(b)&&'sha256:'+sha256(b)===expectedDigest,'unapproved ordinary workflow source');
   const tree=new Map();for(const p of NORMAL){const bytes=await readSource(p,source);assert(Buffer.isBuffer(bytes),'missing source '+p);tree.set(p,bytes)}
   return tree;
  }
@@ -110,12 +110,12 @@ export function createOfficialPhemeEvidence({fetchImpl=fetch,readToken=null,read
   async pendingProof({snapshot,overlay}){
    const r=overlay.record;assert(snapshot.pending&&canonical(snapshot.pending)===canonical(r),'pending record changed');
    assert((await writer.snapshot()).head===snapshot.head,'pending history moved');
-   const currentMain=await main(),tree=await workflowSource(r.sourceSha),normal=normalProjection(tree,r.sourceSha),old=await legacyMap(r.sourceSha),prior=priorMap(snapshot),candidate=new Map([...overlay.files].map(([p,b])=>['sur-v2/'+p,b]));
+   await main();const tree=await workflowSource(r.sourceSha,r.workflowDigest),normal=normalProjection(tree,r.sourceSha),old=await legacyMap(r.sourceSha),prior=priorMap(snapshot),candidate=new Map([...overlay.files].map(([p,b])=>['sur-v2/'+p,b]));
    assert(await liveMap(old,r.sourceSha),'legacy public bytes mismatch');
    const normalOK=await liveMap(normal,r.sourceSha),live=await publicFile('sur-v2/stable.json',r.sourceSha),hash=live.raw?sha256(live.raw):null;
    const candidateOK=hash===r.manifestSha256&&await liveMap(candidate,r.sourceSha),priorOK=hash===r.priorStableSha256&&hash!==null&&await liveMap(prior,r.sourceSha);
    assert((await writer.snapshot()).head===snapshot.head,'pending history moved during read');
-   return {historyProtected:true,historySha:snapshot.head,exactJournal:true,immutableCandidateVerified:true,legacyLiveSha256:sha256(old.get('sur/stable.json')),liveStatus:live.status,liveStableSha256:hash,priorLiveObjectsVerified:priorOK,candidateLiveObjectsVerified:candidateOK,normalLiveSourceSha:normalOK?r.sourceSha:null,normalInventoryDigest:normalOK?digestNormal(normal):null,mainSha:currentMain};
+   return {historyProtected:true,historySha:snapshot.head,exactJournal:true,immutableCandidateVerified:true,legacyLiveSha256:sha256(old.get('sur/stable.json')),liveStatus:live.status,liveStableSha256:hash,priorLiveObjectsVerified:priorOK,candidateLiveObjectsVerified:candidateOK,normalLiveSourceSha:normalOK?r.sourceSha:null,normalInventoryDigest:normalOK?digestNormal(normal):null,mainSha:await main()};
   }
  };
 }
