@@ -4,6 +4,9 @@ on:
     branches: [verify/pheme-official-v2-debug-runtime]
 permissions:
   contents: read
+concurrency:
+  group: pheme-official-v2-debug-runtime
+  cancel-in-progress: true
 jobs:
   runtime:
     if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-official-v2-debug-runtime'
@@ -22,6 +25,11 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.9'}
+      - name: Native public pin registry guard
+        run: |
+          mkdir -p "$RUNNER_TEMP/pheme-pin-classes"
+          javac -d "$RUNNER_TEMP/pheme-pin-classes" android-preview/app/src/main/java/com/somniel/pheme/preview/SurChannel.java scripts/PhemeOfficialPinFixture.java
+          java -cp "$RUNNER_TEMP/pheme-pin-classes" com.somniel.pheme.preview.PhemeOfficialPinFixture
       - name: Disposable debug source and v2 fixture
         run: bash scripts/pheme-official-v2-debug-build.sh
       - name: Runner acceleration
