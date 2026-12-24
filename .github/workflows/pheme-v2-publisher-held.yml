@@ -1,0 +1,28 @@
+name: Held PHEME v2 publisher qualification
+on:
+  push:
+    branches: [verify/pheme-main-v2-publisher-held]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/pheme-content-v2*'
+      - 'scripts/pheme-legacy-feed.mjs'
+      - 'scripts/pheme-sur-protocol.mjs'
+      - 'scripts/pheme-v2-exact-evidence*'
+      - 'scripts/pheme-recovery-ledger.mjs'
+      - '.github/workflows/pheme-v2-publisher-held.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tests only - never publish or access signing secrets
+        env:
+          PHEME_TEST_SOURCE: ${{ github.workspace }}
+          PHEME_TEST_LEGACY: ${{ github.workspace }}/sur
+        run: node --test scripts/pheme-content-v2.test.mjs scripts/pheme-v2-exact-evidence.test.mjs
