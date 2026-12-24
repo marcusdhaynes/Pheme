@@ -1,0 +1,26 @@
+# PHEME exact Pages v2 activation (HELD)
+
+This is a test-only candidate; no content key, production credentials, workflow enablement or publication. PHEME's v1 pointer, objects, Android package and permanent APK signer must remain unchanged.
+
+## Actual deployed inputs
+
+Current audited main was 9090446d182c245236ac95d3b95c6bdfab4d4a87. Repository ID 1439118369; owner ID 16930129. GitHub REST reported main unprotected. Public legacy stable pointer SHA-256 107a851043e8bfc5c3958ea0cb957476f57eabc67a29d00827fffcb3a9422532, release pheme-ec2b6b92de8ce27d, returned HTTP 200. V2 probes were inconclusive, so never infer genesis permission from a timeout.
+
+Both .github/workflows/deploy-pages.yml and .github/workflows/news-refresh.yml serialize via pheme-pages. Normal publication stages the seven root files and news/stories.json, verifies old SUR, stamps exactly one SOMNIEL_SHELL_BUILD token with checked-out HEAD and uploads a unique Pages artifact. News refresh commits news/stories.json to main and can pull/rebase; event run.head_sha is not authoritative for checkout/deployed source. The 12 signed paths are fixed by FILES, not the news payload, worker, CI, docs or unrelated source.
+
+## Pending operational work
+
+* Require main no force/delete protection compatible with the existing news bot; require protected app-only history branch (V2 separate namespace), exact main/source/run/head/attempt/release/artifact and workflow digest.
+* Keep standard public web deploy independent from signing. Ordinary main workflow must qualify exact main, stage both legacy and previously verified V2 pointers, publish normal pages first, confirm exact artifact and HTTP bytes, then create separately named 12-file qualification artifact. The central adapter must independently fetch Git blobs, GitHub API provenance, exact artifact archive and normal/public byte inventory, not trust the supplied fixture evidence object. Reject symlinks/extra files, stale head or attempts, artifact digest mismatch, prior pointer/signature/digest discrepancies, unchanged content, unauthorized genesis.
+* Only the protected PHEME central signer may produce a content signature. Its validated previous descriptor and high-water state must be read and verified through independent central evidence. Separate signer key and results path, never the MeTABolic or legacy key.
+* App publisher verifies exact central result with compiled app-specific pin; persist immutable objects/releases and pending journal on protected PHEME history branch before overlay. Fence on actual latest HEAD and matching public normal bytes. Never promote stable history until public V2 bytes/signature/objects, legacy bytes, and normal web parity are independently proven. Unexpected pending state blocks rather than silently rolling back or overwriting.
+* News workflow never signs. If a refreshed actual main is ahead of the current signed inventory AND ordinary web bytes are already live, reserve one durable per-source marker and dispatch a fresh ordinary main workflow. A same-content news refresh is a no-op. For failed central result polling, reserve one durable per-source marker after latest-main/live parity, exact failure step/reason and bounded age. Dispatch a new full run, not targeted rerun with stale artifacts. Persist reservation before dispatch; if dispatch fails, require explicit independent proof before handling it. Do not reuse a partial history or signing request. The fixture currently models this decision only; operational persistence and API adapter remain held.
+* Verify real native same-package upgrade using established permanent Android cert and monotonically greater versionCode. This branch does not build or publish APKs. The separate debug runtime fixture is not permanent-signed proof. Validate 304/delta, offline usability, rollback, persistence and actual low-data/energy limits on real runtime before release. Existing native updater is launch/resume only with six-hour persisted throttle, no wakelock, 2MiB metered cap and 25MiB delta cap; foreground cancellation and charging gates must be reviewed separately.
+
+## Missing owner-custody inputs (no production setup performed)
+
+1. Distinct PHEME ECDSA P-256 signing key and independently verified encrypted owner recovery, public SPKI pin, app-scoped content key ID pheme-sur-2026-1. No shared private key or private material in PHEME repository.
+2. Scoped central GitHub App installation/credential with PHEME-only Actions/Contents/Pages read and repository metadata; central protected sign environment for PHEME only and separately protected app-only state/history writer. A narrowly scoped central workflow-dispatch credential (Actions write only on central signer, not on unrelated repositories) exposed only to protected PHEME publisher workflow. Use ordinary GitHub token for same-repo work where supported. Remove temporary provisioning access once recovery is confirmed; must not depend on owner's powered-on computer.
+3. Owner-controlled app-specific pin once approved; production native APK signer already established and not replaced. Qualify exact native release and preserve install/data before linking.
+
+No billing, production workflow, key generation, secret write, central merge, or Pages publication occurred in this branch. Fixture policy is not proof of live operation.
