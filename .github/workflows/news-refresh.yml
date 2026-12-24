@@ -50,6 +50,15 @@ jobs:
           node --check news-engine.js
           node --check sw.js
           node --test tests/scoped-updates.test.cjs
+      - name: Verify or recover prior PHEME pending journal before news commit (HELD)
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs recover-pending
       - name: Fetch live GDELT GAL RSS headlines (194-country topic catalog)
         run: python scripts/build_news.py
       - name: Validate feed structure
@@ -94,6 +103,15 @@ jobs:
           node --check dist/sw.js
           touch dist/.nojekyll
           test -s dist/news/stories.json
+      - name: Stage prior verified PHEME v2 feed without signing (HELD)
+        if: ${{ false }}
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs stage-prior-news
       - name: Configure Pages for the refreshed edition
         uses: actions/configure-pages@v5
       - name: Upload refreshed newspaper
@@ -136,3 +154,26 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # News never signs or qualifies a request. A separately approved future
+  # repository-local writer can reserve one fresh ordinary main dispatch only
+  # when changed signed scope is proven after the actual rebased main is live.
+  fresh-normal-recovery-held:
+    if: ${{ false }}
+    needs: intake
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Reserve one immutable fresh normal-main recovery and dispatch (HELD)
+        env:
+          PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
+          PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
+          PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pheme-app-publisher-held.mjs reserve-fresh-normal-recovery
