@@ -1,0 +1,21 @@
+name: PHEME exact Pages and recovery isolated fixture
+on:
+  push:
+    branches: [verify/pheme-v2-exact-pages-recovery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.ref == 'refs/heads/verify/pheme-v2-exact-pages-recovery'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test publisher and independent evidence in disposable fixture
+        env:
+          PHEME_TEST_SOURCE: ${{ github.workspace }}
+          PHEME_TEST_LEGACY: ${{ github.workspace }}/sur
+        run: node --test scripts/pheme-content-v2.test.mjs scripts/pheme-v2-exact-evidence.test.mjs
