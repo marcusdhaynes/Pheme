@@ -76,7 +76,7 @@ fn main(){
    .initialization_script(include_str!("factory-notice.js"))
    .on_navigation(|url|{
       let good=matches!(url.host_str(),Some("tauri.localhost")|Some("sur.localhost"));
-      good&&url.scheme()=="http"&&url.port().is_none()&&url.username().is_empty()&&url.password().is_none()&&url.path()=="/index.html"&&url.query().is_none()
+      good&&url.scheme()=="http"&&url.port().is_none()&&url.username().is_empty()&&url.password().is_none()&&matches!(url.path(),"/"|"/index.html")&&url.query().is_none()
    })
    .on_new_window(move|url,_|{
      // Only the immutable local trusted-click handler constructs this marker.
