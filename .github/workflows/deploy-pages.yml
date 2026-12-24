@@ -71,6 +71,7 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pheme-app-publisher-held.mjs stage-prior
 
@@ -131,6 +132,7 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pheme-app-publisher-held.mjs prepare-source
       - name: Upload qualified PHEME static source
@@ -150,6 +152,7 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
           PHEME_QUALIFIED_ARTIFACT_ID: ${{ steps.pheme_qualified.outputs.artifact-id }}
         run: node scripts/pheme-app-publisher-held.mjs freeze-request
@@ -172,8 +175,10 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
           PHEME_NORMAL_PAGES_ARTIFACT_ID: ${{ steps.pages-upload.outputs.artifact-id }}
+          PHEME_REQUEST_ARTIFACT_ID: ${{ steps.pheme_request.outputs.artifact-id }}
         run: node scripts/pheme-app-publisher-held.mjs wait-result
 
   # Future protected writer; no access or deployment while literal false.
@@ -216,6 +221,7 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
           PHEME_EXPECTED_MANIFEST_SHA256: ${{ needs.publish.outputs.pheme_manifest_sha256 }}
         run: node scripts/pheme-app-publisher-held.mjs persist-pending-and-stage-overlay
@@ -236,5 +242,6 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pheme-app-publisher-held.mjs verify-live-and-promote
