@@ -165,6 +165,11 @@ ui "PHEME SUR fixture ONE" >/dev/null;open_settings;paper parchment
 adb exec-out run-as "$PKG" cat shared_prefs/sur.xml > "$fixture/legacy-after.xml"
 cmp "$fixture/legacy-before.xml" "$fixture/legacy-after.xml"
 echo "PASS real same-package APK upgrade, legacy state and real paper preference preserved; first signed v2 content activated by normal launch/health."
+stop;launch;sleep 2
+wait_pref current "$one"
+test "$(log_count first /sur-v2/stable.json any)" -eq 1
+test "$(log_count first /sur-v2/objects/ any)" -eq 12
+echo "PASS immediate normal relaunch inside six-hour throttle makes zero additional updater requests."
 # New signed interface changes only index.html; existing object cache reused.
 set_mode delta;reset_clock;launch
 wait_pref provisional "$two"
