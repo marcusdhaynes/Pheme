@@ -5,8 +5,9 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import {createServer} from 'node:http';
-import {planV2,requestFor,resultPath,awaitCentral,materialize,KEY_ID,BASE,FILES,appPin} from './pheme-content-v2.mjs';
+import {planV2,requestFor,resultPath,awaitCentral,materialize,stagePriorV2,KEY_ID,BASE,FILES,appPin} from './pheme-content-v2.mjs';
 import {PINNED_B64,payload,sha256,verify,gates} from './pheme-sur-protocol.mjs';
+import {pendingRecord,decidePending} from './pheme-activation-journal.mjs';
 const source=process.env.PHEME_TEST_SOURCE,legacy=process.env.PHEME_TEST_LEGACY;
 assert(source&&legacy,'explicit fixture paths required');
 const commit='58bc9ec473ae08bd0211f4f4cf76212826ae05d6';
@@ -97,4 +98,27 @@ test('reject shared legacy, independently verified live MeTABolic and reviewed o
  assert.equal(sha256(Buffer.from(metabolic,'base64')),'c89c840d0abe2292058531e725476758aae704fef5d182365213091e362483aa');
  assert.throws(()=>appPin(metabolic),/registered other-app pin/);
  assert.throws(()=>planV2({...f.opts,proof:{...f.opts.proof,reviewedOtherPins:[f.pub]}}),/registered other-app pin/);
+});
+
+test('stage exact previous v2 feed additively in either ordinary/news output, require genesis approval',t=>{
+ const f=fixture(t),p=planV2(f.opts),raw=signed(p.manifest,f.k.privateKey),active=f.out('active');materialize(p,raw,active);
+ const dist=f.out('dist');fs.mkdirSync(dist);fs.mkdirSync(path.join(dist,'sur'));fs.writeFileSync(path.join(dist,'sur/stable.json'),f.oldRaw);
+ stagePriorV2({history:path.join(active,'sur-v2'),pub:f.pub,proof:{...f.opts.proof,v2LiveStatus:200,v2LiveRaw:raw},dist});
+ assert.deepEqual(fs.readFileSync(path.join(dist,'sur/stable.json')),f.oldRaw);
+ assert.deepEqual(fs.readFileSync(path.join(dist,'sur-v2/stable.json')),raw);
+ for(const f of p.manifest.files)assert(fs.existsSync(path.join(dist,'sur-v2/objects',f.sha256)));
+ assert.throws(()=>stagePriorV2({history:path.join(active,'sur-v2'),pub:f.pub,proof:{...f.opts.proof,v2LiveStatus:200,v2LiveRaw:raw},dist}),/collision/);
+});
+test('pending journal can only promote fully proven candidate; resume or safely abandon old live pointer',t=>{
+ const f=fixture(t),p=planV2(f.opts),raw=signed(p.manifest,f.k.privateKey);
+ const request=requestFor(p,{repository:'marcusdhaynes/Pheme',sourceSha:commit,runId:'123',runAttempt:'1',artifactId:'456',artifactDigest:'sha256:'+'c'.repeat(64)});
+ const record=pendingRecord({request,raw,pin:f.pub,priorRaw:null,legacyRaw:f.oldRaw,historySha:'a'.repeat(40),normalInventoryDigest:'e'.repeat(64),pagesArtifactId:'789'});
+ const proof={historyProtected:true,exactJournal:true,immutableCandidateVerified:true,legacyLiveSha256:sha256(f.oldRaw),liveStatus:404,liveStableSha256:null,normalLiveSourceSha:commit,normalInventoryDigest:record.normalInventoryDigest,mainSha:commit};
+ assert.equal(decidePending({record,raw,pin:f.pub,proof}),'resume');
+ assert.equal(decidePending({record,raw,pin:f.pub,proof:{...proof,mainSha:'b'.repeat(40)}}),'abandon');
+ const published={...proof,liveStatus:200,liveStableSha256:record.manifestSha256,candidateLiveObjectsVerified:true};
+ assert.equal(decidePending({record,raw,pin:f.pub,proof:published}),'promote');
+ assert.throws(()=>decidePending({record,raw,pin:f.pub,proof:{...published,candidateLiveObjectsVerified:false}}),/full archived bytes proof/);
+ assert.throws(()=>decidePending({record,raw,pin:f.pub,proof:{...proof,liveStatus:200,liveStableSha256:'d'.repeat(64)}}),/uncertain live pointer/);
+ assert.throws(()=>decidePending({record,raw,pin:f.pub,proof:{...proof,immutableCandidateVerified:false}}),/history/);
 });
