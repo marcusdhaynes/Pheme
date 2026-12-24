@@ -80,6 +80,10 @@ export class PhemeHistoryLedger{
   }
   require(!pending||staged.has(tuple(pending)),'pending journal missing immutable staged result');
   for(const id of journal.keys())require(staged.has(id),'journal missing immutable staged result');
+  for(const [name,b] of s.files){
+   if(RESERVE.test(name)){const r=json(b);require(Object.keys(r).sort().join(',')==='kind,sourceSha,workflow'&&name==='reservations/sur-recovery-reserved-'+r.sourceSha+'.json'&&['news','timeout'].includes(r.kind)&&r.workflow==='deploy-pages.yml','invalid immutable fresh reservation');}
+   if(RESUME_RESERVE.test(name)){const r=json(b),id=tuple(r.record);require(r.schemaVersion===1&&Object.keys(r).sort().join(',')==='evidenceSha256,record,schemaVersion'&&HEX.test(r.evidenceSha256)&&name==='reservations/sur-resume-reserved-'+id+'.json'&&staged.has(id)&&canonical(staged.get(id).record)===canonical(r.record),'invalid immutable pending resume reservation');}
+  }
   return {...s,state,stable,stableManifest,objects,releases,staged,journal,pending,floor};
  }
  async #mutate(op){
