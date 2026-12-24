@@ -65,6 +65,7 @@ export function planV2({root,legacy,history,pub,proof,buildNumber,createdAt}){
  require(SHA.test(proof.sourceSha)&&proof.sourceSha===proof.headSha&&proof.sourceSha===proof.liveSha,'exact qualified current live source required');
  require(proof.legacyLiveStatus===200&&Buffer.isBuffer(proof.legacyLiveRaw)&&old.raw.equals(proof.legacyLiveRaw),'legacy live mismatch');
  const prior=loadHistory(history,pub,{liveStatus:proof.v2LiveStatus,liveRaw:proof.v2LiveRaw});
+ require(prior.manifest||proof.genesisApproved===true,'PHEME v2 genesis requires explicit held policy approval');
  const m=buildManifest({appId:APP,files:sources(root),version:'1.0.0',buildNumber,createdAt,blobBaseUrl:BASE,entrypoint:'index.html',health:{timeoutMs:8000,requiredChecks:['booted','pheme-news-object']}});
  if(prior.manifest&&canonical(m.manifest.files)===canonical(prior.manifest.files))return {changed:false,manifest:prior.manifest,prior,old};
  require(Number.isSafeInteger(buildNumber)&&buildNumber>=1000000&&buildNumber>old.manifest.buildNumber&&buildNumber>(prior.manifest?.buildNumber??0)&&buildNumber<=2147483647,'nonmonotonic PHEME v2 floor');
@@ -80,7 +81,7 @@ export function requestFor(plan,provenance){
 function validateRequest(r){
  require(r.repository===REPO&&r.app_id===APP&&SHA.test(r.source_sha)&&/^[1-9]\d*$/.test(r.run_id)&&/^[1-9]\d*$/.test(r.run_attempt)&&/^[1-9]\d*$/.test(r.artifact_id)&&/^sha256:[a-f0-9]{64}$/.test(r.artifact_digest)&&HEX.test(r.descriptor_sha256)&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(r.request_id)&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(r.created_at),'invalid qualified request');
 }
-export function resultPath(r){validateRequest(r);return 'https://raw.githubusercontent.com/'+SIGNER+'/sur-signer-state/results/pheme/'+r.source_sha+'-'+r.run_id+'-'+r.run_attempt+'-'+r.descriptor_sha256+'.json'}
+export function resultPath(r){validateRequest(r);return 'https://raw.githubusercontent.com/'+SIGNER+'/sur-signer-state-pheme/results/pheme/'+r.source_sha+'-'+r.run_id+'-'+r.run_attempt+'-'+r.descriptor_sha256+'.json'}
 export async function awaitCentral(plan,r,reader){
  validateRequest(r);require(plan.changed&&r.source_sha===plan.sourceSha&&r.created_at===plan.manifest.createdAt&&r.descriptor_sha256===sha256(payload(plan.manifest)),'request/descriptor mismatch');
  // Reader is injected for isolated fixtures. Production polling is held until owner-approved signer.
