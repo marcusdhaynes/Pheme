@@ -14,8 +14,10 @@ export const FILES=['app.js','data/countries.json','data/outlets.json','data/pol
 const require=(v,m)=>{if(!v)throw Error(m)};
 const regular=p=>{require(fs.lstatSync(p).isFile(),'Not regular file '+p);return fs.readFileSync(p)};
 const directory=p=>require(fs.lstatSync(p).isDirectory(),'Not regular directory '+p);
-export function appPin(pub){
- require(typeof pub==='string'&&pub!==PINNED_B64,'missing/legacy pin forbidden for PHEME v2');
+const METABOLIC_PIN='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXV8TJ1SgOPkgouYQIo69wVa5W88suuSOtl/JAbCqVMMJ3yrAzGnSF+K/ZuZAk4fWzHRdHD63zQ/jhatnwZpb+Q==';
+export function appPin(pub,reviewedOtherPins=[]){
+ require(Array.isArray(reviewedOtherPins)&&reviewedOtherPins.length<=128&&reviewedOtherPins.every(p=>typeof p==='string'),'reviewed public other-app pins invalid');
+ require(typeof pub==='string'&&![PINNED_B64,METABOLIC_PIN,...reviewedOtherPins].includes(pub),'legacy or registered other-app pin forbidden for PHEME v2');
  const b=Buffer.from(pub,'base64');require(b.length===91&&b.toString('base64')===pub,'noncanonical public SPKI');
  const k=crypto.createPublicKey({key:b,type:'spki',format:'der'});
  require(k.asymmetricKeyType==='ec'&&k.asymmetricKeyDetails?.namedCurve==='prime256v1','P-256 SPKI required');
@@ -61,7 +63,7 @@ function sources(root){
 }
 export function planV2({root,legacy,history,pub,proof,buildNumber,createdAt}){
  // Legacy baseline always verified and kept read-only; V2 never receives its key.
- const old=readPrior(legacy,PINNED_B64);appPin(pub);
+ const old=readPrior(legacy,PINNED_B64);appPin(pub,proof.reviewedOtherPins??[]);
  require(SHA.test(proof.sourceSha)&&proof.sourceSha===proof.headSha&&proof.sourceSha===proof.liveSha,'exact qualified current live source required');
  require(proof.legacyLiveStatus===200&&Buffer.isBuffer(proof.legacyLiveRaw)&&old.raw.equals(proof.legacyLiveRaw),'legacy live mismatch');
  const prior=loadHistory(history,pub,{liveStatus:proof.v2LiveStatus,liveRaw:proof.v2LiveRaw});
