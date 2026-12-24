@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {FILES,planV2,requestFor} from './pheme-content-v2.mjs';
 import {normalProjection,NORMAL,qualified,recoverDecision} from './pheme-v2-exact-evidence.mjs';
 const root=process.env.PHEME_TEST_SOURCE,legacy=process.env.PHEME_TEST_LEGACY,sha='9090446d182c245236ac95d3b95c6bdfab4d4a87';
@@ -52,4 +55,22 @@ test('one-shot reservation is durable and atomic across concurrent callers and d
  assert.equal(await reserveAndDispatch(e,deps),'already-reserved');assert.equal(n,1);
  let calls=0;const store2={reserve:async()=>true};
  assert.equal(await reserveAndDispatch(e,{store:store2,currentHead:async()=>++calls===1?sha:'a'.repeat(40),dispatch:async()=>{throw Error('must not dispatch')}}),'head-changed-after-reservation');
+});
+
+test('Git-persisted one-shot reservation survives lost dispatch response and independent checkout',async t=>{
+ const {reserveAndDispatch}=await import('./pheme-v2-exact-evidence.mjs');
+ const {PhemeRecoveryLedger}=await import('./pheme-recovery-ledger.mjs');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'pheme-recovery-ledger-'));t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const remote=path.join(tmp,'remote.git'),a=path.join(tmp,'a'),b=path.join(tmp,'b');
+ const git=(cwd,args)=>{const r=spawnSync('git',args,{cwd,encoding:'utf8',env:{...process.env,GIT_AUTHOR_NAME:'Fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'Fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'}});assert.equal(r.status,0,r.stderr);return r.stdout.trim()};
+ git(tmp,['init','--bare',remote]);git(tmp,['clone',remote,a]);
+ fs.writeFileSync(path.join(a,'README'),'synthetic only');git(a,['add','README']);git(a,['commit','-m','fixture']);git(a,['push','origin','HEAD:refs/heads/pheme-sur-recovery-fixture']);git(tmp,['clone',remote,b]);
+ const e={kind:'news',sourceSha:sha,mainSha:sha,historiesVerified:true,pending:false,reserved:false,elapsedMs:123,normalDeployment:'success',normalLiveExact:true,contentChanged:true};
+ let attempts=0;
+ const deps={currentHead:async()=>sha,dispatch:async()=>{attempts++;throw Error('ambiguous response')}};
+ await assert.rejects(reserveAndDispatch(e,{...deps,store:new PhemeRecoveryLedger(a)}),/ambiguous response/);
+ assert.equal(await reserveAndDispatch(e,{...deps,store:new PhemeRecoveryLedger(b)}),'already-reserved');
+ assert.equal(attempts,1);
+ const record=JSON.parse(git(b,['show','FETCH_HEAD:reservations/sur-recovery-reserved-'+sha+'.json']));
+ assert.deepEqual(record,{sourceSha:sha,kind:'news',workflow:'deploy-pages.yml'});
 });
