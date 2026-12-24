@@ -74,14 +74,14 @@ function ensureSource(sha){
 }
 async function readSource(p,sha){
  ensureSource(sha);
- require(NORMAL.includes(p)||p==='.github/workflows/deploy-pages.yml'||p==='sur/stable.json'||/^sur\\/objects\\/[a-f0-9]{64}$/.test(p),'source evidence path out of scope');
- const row=git(['ls-tree',sha,'--',p]),m=row.match(/^100644 blob ([a-f0-9]{40})\\t(.*)$/);
+ require(NORMAL.includes(p)||p==='.github/workflows/deploy-pages.yml'||p==='sur/stable.json'||/^sur\/objects\/[a-f0-9]{64}$/.test(p),'source evidence path out of scope');
+ const row=git(['ls-tree',sha,'--',p]),m=row.match(/^100644 blob ([a-f0-9]{40})\t(.*)$/);
  require(m&&m[2]===p,'nonregular source blob');return git(['cat-file','blob',m[1]],{binary:true,limit:25*1024*1024});
 }
 async function readLegacy(sha){
  ensureSource(sha);const out=new Map([['sur/stable.json',await readSource('sur/stable.json',sha)]]);
- for(const row of git(['ls-tree','-r',sha,'--','sur/objects']).split('\\n').filter(Boolean)){
-  const m=row.match(/^100644 blob ([a-f0-9]{40})\\t(sur\\/objects\\/[a-f0-9]{64})$/);require(m,'invalid legacy tree entry');out.set(m[2],git(['cat-file','blob',m[1]],{binary:true,limit:25*1024*1024}));
+ for(const row of git(['ls-tree','-r',sha,'--','sur/objects']).split('\n').filter(Boolean)){
+  const m=row.match(/^100644 blob ([a-f0-9]{40})\t(sur\/objects\/[a-f0-9]{64})$/);require(m,'invalid legacy tree entry');out.set(m[2],git(['cat-file','blob',m[1]],{binary:true,limit:25*1024*1024}));
  }
  return out;
 }
@@ -93,7 +93,7 @@ function writeOverlay(files){
  const target=path.join(dist,'sur-v2');require(!fs.existsSync(target),'existing v2 overlay collision in fresh dist');
  const staging=fs.mkdtempSync(path.join(dist,'.pheme-candidate-v2-'));
  try{
-  for(const [p,b] of files){require(/^(?:stable\\.json|objects\\/[a-f0-9]{64}|releases\\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.json)$/.test(p)&&Buffer.isBuffer(b),'overlay path out of scope');const dest=path.join(staging,p);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,b,{flag:'wx'});}
+  for(const [p,b] of files){require(/^(?:stable\.json|objects\/[a-f0-9]{64}|releases\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json)$/.test(p)&&Buffer.isBuffer(b),'overlay path out of scope');const dest=path.join(staging,p);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,b,{flag:'wx'});}
   fs.renameSync(staging,target);
  }catch(e){fs.rmSync(staging,{recursive:true,force:true});throw e;}
 }
@@ -207,7 +207,7 @@ if(mode==='stage-prior'||mode==='stage-prior-news'){
   const a=list.artifacts.filter(a=>a.name==='pheme-sur-timeout-'+runId+'-'+attempt&&!a.expired);require(a.length===1,'timeout artifact not unique');
   const item=await artifact(String(a[0].id),a[0].name);require(item.digest===a[0].digest&&Date.parse(item.created_at)>=Date.parse(markStep.started_at)&&Date.parse(item.created_at)<=Date.parse(markStep.completed_at),'timeout artifact provenance mismatch');
   let response=await fetch('https://api.github.com/repos/'+repo+'/actions/artifacts/'+String(item.id)+'/zip',{method:'GET',redirect:'manual',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+process.env.GH_TOKEN},signal:AbortSignal.timeout(15000)});
-  if([301,302,303,307,308].includes(response.status)){const u=new URL(response.headers.get('location'));require(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(/^[a-z0-9-]+\\.blob\\.core\\.windows\\.net$/.test(u.hostname)||/^[a-z0-9-]+\\.actions\\.githubusercontent\\.com$/.test(u.hostname)||/^[a-z0-9-]+\\.actions\\.github\\.com$/.test(u.hostname)),'timeout artifact redirect invalid');await response.body?.cancel();response=await fetch(u.href,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});}
+  if([301,302,303,307,308].includes(response.status)){const u=new URL(response.headers.get('location'));require(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(/^[a-z0-9-]+\.blob\.core\.windows\.net$/.test(u.hostname)||/^[a-z0-9-]+\.actions\.githubusercontent\.com$/.test(u.hostname)||/^[a-z0-9-]+\.actions\.github\.com$/.test(u.hostname)),'timeout artifact redirect invalid');await response.body?.cancel();response=await fetch(u.href,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});}
   require(response.status===200,'timeout archive unavailable');let size=0,parts=[];for await(const p of response.body){size+=p.length;require(size<=32768,'timeout archive size');parts.push(Buffer.from(p))}const bytes=Buffer.concat(parts);require('sha256:'+sha256(bytes)===item.digest,'timeout digest mismatch');
   const marker=strictJson(singleZipMember(bytes,'timeout.json'));require(marker.sourceSha===source&&marker.runId===runId&&marker.runAttempt===attempt&&marker.reason==='CENTRAL_RESULT_TIMEOUT'&&/^[a-f0-9]{64}$/.test(marker.descriptorSha256),'timeout marker mismatch');
   proof={...proof,elapsedMs:Date.now()-Date.parse(run.run_started_at),workflowPath:run.path,failedStep:step[0].name,failedReason:marker.reason,runHead:run.head_sha};
