@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 12
     environment:
       name: github-pages
+    outputs:
+      pheme_resume_required: ${{ steps.pheme_recover.outputs.resume_required }}
     steps:
       - name: Checkout PHEME
         uses: actions/checkout@v4
@@ -51,6 +53,7 @@ jobs:
           node --check sw.js
           node --test tests/scoped-updates.test.cjs
       - name: Verify or recover prior PHEME pending journal before news commit (HELD)
+        id: pheme_recover
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
@@ -58,11 +61,14 @@ jobs:
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
+          PHEME_SUR_APPROVED_WORKFLOW_SHA256: ${{ vars.PHEME_SUR_APPROVED_WORKFLOW_SHA256 }}
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pheme-app-publisher-held.mjs recover-pending
+        run: node scripts/pheme-app-publisher-held.mjs recover-pending-news
       - name: Fetch live GDELT GAL RSS headlines (194-country topic catalog)
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         run: python scripts/build_news.py
       - name: Validate feed structure
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         run: |
           python - <<'PY'
           import json
@@ -81,6 +87,7 @@ jobs:
           print('Events with attributed text:',sum(bool(e.get('reportedClaims')) for e in data['events']))
           PY
       - name: Commit updated newspaper edition
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         run: |
           git config user.name "pheme-news-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -92,6 +99,7 @@ jobs:
           git commit -m "news: refresh attributed global headlines"
           git push || (git pull --rebase origin main && git push)
       - name: Stage updated edition for GitHub Pages
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         run: |
           mkdir -p dist/news
           cp index.html styles.css app.js news-engine.js sw.js icon.svg manifest.webmanifest dist/
@@ -115,14 +123,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pheme-app-publisher-held.mjs stage-prior-news
       - name: Configure Pages for the refreshed edition
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         uses: actions/configure-pages@v5
       - name: Upload refreshed newspaper
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         uses: actions/upload-pages-artifact@v4
         id: pages-upload
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: ./dist
       - name: Wait for the exact Pages artifact
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,6 +152,7 @@ jobs:
           echo 'The uploaded Pages artifact did not become visible in time.' >&2
           exit 1
       - name: Check that this edition is still current
+        if: steps.pheme_recover.outputs.resume_required != 'true'
         id: current-edition
         run: |
           set -euo pipefail
@@ -152,7 +164,7 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish the refreshed edition directly
-        if: steps.current-edition.outputs.publish == 'true'
+        if: steps.pheme_recover.outputs.resume_required != 'true' && steps.current-edition.outputs.publish == 'true'
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
@@ -179,4 +191,5 @@ jobs:
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
           GH_TOKEN: ${{ github.token }}
+          PHEME_RECOVERY_KIND: news
         run: node scripts/pheme-app-publisher-held.mjs reserve-fresh-normal-recovery
