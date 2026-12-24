@@ -17,8 +17,10 @@ jobs:
         run: |
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.load_file(f) }' .github/workflows/deploy-pages.yml .github/workflows/news-refresh.yml
           node --check scripts/pheme-app-publisher-held.mjs
+          node --check scripts/pheme-history-ledger.mjs
+          node --check scripts/pheme-publication-coordinator.mjs
       - name: Fixture tests only, no signing or Pages deployment
         env:
           PHEME_TEST_SOURCE: ${{ github.workspace }}
           PHEME_TEST_LEGACY: ${{ github.workspace }}/sur
-        run: node --test scripts/pheme-content-v2.test.mjs scripts/pheme-v2-exact-evidence.test.mjs scripts/pheme-activation-held.test.mjs
+        run: node --test scripts/pheme-content-v2.test.mjs scripts/pheme-v2-exact-evidence.test.mjs scripts/pheme-activation-held.test.mjs scripts/pheme-history-ledger.test.mjs
