@@ -1,0 +1,131 @@
+name: PHEME held Windows public-data factory
+on:
+  push:
+    branches: [verify/pheme-windows-live-data-held]
+    paths: ['windows-factory-candidate/**', '.github/workflows/verify-pheme-windows-factory.yml']
+permissions:
+  contents: read
+jobs:
+  exact-windows:
+    if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/verify/pheme-windows-live-data-held'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Preserve exact text blobs
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Build held data-only factory and native policy tests
+        shell: bash
+        run: |
+          node --check app.js
+          node --check news-engine.js
+          node --check updates/updates.js
+          node --check windows-factory-candidate/src-tauri/src/factory-notice.js
+          node --test scripts/stage-pheme-web-assets.test.mjs tests/scoped-updates.test.cjs
+          cd windows-factory-candidate
+          npx --yes @tauri-apps/cli@2 icon ../icon.svg
+          cargo build --release --manifest-path src-tauri/Cargo.toml
+          cargo test --release --manifest-path src-tauri/Cargo.toml
+          mkdir -p dist
+          cp src-tauri/target/release/pheme-factory.exe dist/Pheme-windows-x64-public-data-unsigned.exe
+      - name: Test exact EXE actual WebView2, synthetic controls, public data, conditional and offline retained edition
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $source=@(Get-ChildItem -LiteralPath 'windows-factory-candidate/dist' -Recurse -File)
+          if ($source.Count -ne 1 -or $source[0].Name -ne 'Pheme-windows-x64-public-data-unsigned.exe' -or $source[0].Length -lt 1000000) { throw 'Expected one standalone EXE' }
+          $dir=Join-Path $env:RUNNER_TEMP 'exact-pheme-public-data'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item -LiteralPath $source[0].FullName -Destination $dir
+          $exe=Join-Path $dir $source[0].Name
+          $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $signature=Get-AuthenticodeSignature -LiteralPath $exe
+          if ($signature.Status -ne 'NotSigned') { throw 'Unexpected Authenticode state' }
+          Write-Host "EXACT candidate: $($source[0].Length) bytes | SHA256 $hash | Authenticode $($signature.Status)"
+          $runtime=@(Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue)
+          $runtime+=@(Get-ChildItem -LiteralPath "$env:ProgramFiles\Microsoft\EdgeWebView\Application" -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue)
+          $runtime=@($runtime | Sort-Object FullName -Unique)
+          if ($runtime.Count -lt 1) { throw 'System WebView2 required' }
+          $oldProfiles=@(Get-NetFirewallProfile | Select-Object Name,Enabled)
+          $rules=@()
+          $appRule='Pheme-factory-'+[guid]::NewGuid().ToString()
+          $p=$null
+          $evidence=Join-Path $env:RUNNER_TEMP 'pheme-public-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $receipt=Join-Path $evidence 'public-feed-receipt.json'
+          $env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $env:RUNNER_TEMP ('pheme-profile-'+[guid]::NewGuid())
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--disable-background-networking --disable-component-update --disable-sync --remote-debugging-port=19222 --remote-debugging-address=127.0.0.1'
+          function Close-Exact {
+            if (!$script:p -or !$script:p.CloseMainWindow() -or !$script:p.WaitForExit(15000) -or $script:p.ExitCode -ne 0) { throw 'Exact process close failed' }
+            $script:p=$null; Start-Sleep -Seconds 2
+          }
+          function Open-Exact {
+            if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Candidate bytes changed' }
+            if (@(Get-ChildItem -LiteralPath $dir -Recurse -File).Count -ne 1) { throw 'Unexpected companion file' }
+            $script:p=Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+          }
+          try {
+            Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+            foreach($program in @($runtime | ForEach-Object FullName)){
+              $name='Pheme-WebView2-'+[guid]::NewGuid().ToString()
+              New-NetFirewallRule -Name $name -DisplayName $name -Direction Outbound -Action Block -Program $program -Profile Any -Enabled True | Out-Null
+              $rules+=$name
+            }
+            New-NetFirewallRule -Name $appRule -DisplayName $appRule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled True | Out-Null
+            $rules+=$appRule
+            foreach($name in $rules){$rule=Get-NetFirewallRule -Name $name;if($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block'){throw 'Egress isolation failed'}}
+            if (@(Get-NetFirewallProfile | Where-Object Enabled -ne 'True').Count -ne 0) { throw 'Firewall disabled' }
+            Open-Exact
+            node windows-factory-candidate/windows-proof.mjs first
+            if($LASTEXITCODE -ne 0){throw 'Offline initial synthetic controls failed'}
+            Close-Exact
+            Open-Exact
+            node windows-factory-candidate/windows-proof.mjs restart
+            if($LASTEXITCODE -ne 0){throw 'Offline preferences failed'}
+            Close-Exact
+            # Only the native EXE may reach the fixed HTTPS public JSON URL. All WebView2 network is still blocked.
+            Disable-NetFirewallRule -Name $appRule
+            if((Get-NetFirewallRule -Name $appRule).Enabled -ne 'False'){throw 'Native egress not enabled'}
+            foreach($name in $rules | Where-Object {$_ -ne $appRule}){if((Get-NetFirewallRule -Name $name).Enabled -ne 'True'){throw 'WebView2 egress no longer blocked'}}
+            Open-Exact
+            node windows-factory-candidate/live-proof.mjs online $receipt
+            if($LASTEXITCODE -ne 0){throw 'Actual public edition failed'}
+            Close-Exact
+            Copy-Item -LiteralPath $receipt -Destination (Join-Path $evidence 'first-public-feed-receipt.json')
+            Open-Exact
+            node windows-factory-candidate/live-proof.mjs refresh $receipt
+            if($LASTEXITCODE -ne 0){throw 'Conditional receipt failed'}
+            Close-Exact
+            Copy-Item -LiteralPath $receipt -Destination (Join-Path $evidence 'refresh-public-feed-receipt.json')
+            Enable-NetFirewallRule -Name $appRule
+            if((Get-NetFirewallRule -Name $appRule).Enabled -ne 'True'){throw 'Offline isolation failed'}
+            Open-Exact
+            node windows-factory-candidate/live-proof.mjs offline $receipt
+            if($LASTEXITCODE -ne 0){throw 'Offline exact retained public edition failed'}
+            Close-Exact
+            "Exact unsigned EXE $hash; native data-only public feed, offline cache and original reader/preferences. No account or executable updates. System WebView2 required." | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          } finally {
+            if($p -and !$p.HasExited){Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue}
+            foreach($name in $rules){Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue}
+            foreach($old in $oldProfiles){Set-NetFirewallProfile -Profile $old.Name -Enabled $old.Enabled -ErrorAction SilentlyContinue}
+          }
+      - name: Retain only held exact unsigned EXE
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualified-pheme-windows-data-only-held
+          path: windows-factory-candidate/dist/Pheme-windows-x64-public-data-unsigned.exe
+          retention-days: 3
+          if-no-files-found: error
+      - name: Retain public metadata only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pheme-public-data-proof
+          path: ${{ runner.temp }}/pheme-public-evidence/
+          retention-days: 3
+          if-no-files-found: error

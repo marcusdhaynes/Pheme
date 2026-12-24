@@ -1,0 +1,1 @@
+if(location.origin==='http://tauri.localhost')location.replace('http://sur.localhost/index.html');
