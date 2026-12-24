@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-test "${GITHUB_REF:-}" = refs/heads/verify/pheme-content-v2-android-config
+test "${GITHUB_REF:-}" = refs/heads/verify/pheme-v2-native-recovery
 base="$RUNNER_TEMP/pheme-v2-runtime-source"
 fixture="$RUNNER_TEMP/pheme-v2-runtime-fixture"
 out="$RUNNER_TEMP/pheme-v2-runtime-apks"
@@ -19,7 +19,8 @@ paths=[
  ('https://marcusdhaynes.github.io/Pheme/sur/stable.json','http://127.0.0.1:18765/sur/stable.json'),
  ('https://marcusdhaynes.github.io/Pheme/sur-v2/stable.json','http://127.0.0.1:18765/sur-v2/stable.json')]),
  ('sur/android/app/src/main/java/com/somniel/pheme/MainActivity.java',[
- ('"https://marcusdhaynes.github.io/Pheme"+path','"http://127.0.0.1:18765"+path')]),
+ ('"https://marcusdhaynes.github.io/Pheme"+path','"http://127.0.0.1:18765"+path'),
+ ('web=new WebView(this);','web=new WebView(this); WebView.setWebContentsDebuggingEnabled(true);')]),
  ('sur/android/app/src/main/AndroidManifest.xml',[
  ('android:usesCleartextTraffic="false"','android:usesCleartextTraffic="true"')])]
 for rel,repls in paths:
