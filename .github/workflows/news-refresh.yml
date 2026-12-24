@@ -54,6 +54,7 @@ jobs:
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -107,6 +108,7 @@ jobs:
         if: ${{ false }}
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
@@ -172,6 +174,7 @@ jobs:
       - name: Reserve one immutable fresh normal-main recovery and dispatch (HELD)
         env:
           PHEME_SUR_V2_ENABLED: ${{ vars.PHEME_SUR_V2_ENABLED }}
+          PHEME_SUR_V2_PRESERVE_ENABLED: ${{ vars.PHEME_SUR_V2_PRESERVE_ENABLED }}
           PHEME_SUR_V2_PUBLIC_SPKI_B64: ${{ vars.PHEME_SUR_V2_PUBLIC_SPKI_B64 }}
           PHEME_SUR_OTHER_PUBLIC_PINS_JSON: ${{ vars.PHEME_SUR_OTHER_PUBLIC_PINS_JSON }}
           PHEME_SUR_V2_GENESIS_APPROVED: ${{ vars.PHEME_SUR_V2_GENESIS_APPROVED }}
