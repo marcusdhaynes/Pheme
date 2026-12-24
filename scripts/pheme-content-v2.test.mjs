@@ -112,7 +112,7 @@ test('stage exact previous v2 feed additively in either ordinary/news output, re
 test('pending journal can only promote fully proven candidate; resume or safely abandon old live pointer',t=>{
  const f=fixture(t),p=planV2(f.opts),raw=signed(p.manifest,f.k.privateKey);
  const request=requestFor(p,{repository:'marcusdhaynes/Pheme',sourceSha:commit,runId:'123',runAttempt:'1',artifactId:'456',artifactDigest:'sha256:'+'c'.repeat(64)});
- const record=pendingRecord({request,raw,pin:f.pub,priorRaw:null,legacyRaw:f.oldRaw,historySha:'a'.repeat(40),normalInventoryDigest:'e'.repeat(64),pagesArtifactId:'789'});
+ const record=pendingRecord({request,raw,pin:f.pub,priorRaw:null,legacyRaw:f.oldRaw,historySha:'a'.repeat(40),normalInventoryDigest:'e'.repeat(64),pagesArtifactId:'789',pagesArtifactDigest:'sha256:'+'1'.repeat(64),requestArtifactId:'790',requestArtifactDigest:'sha256:'+'2'.repeat(64),workflowDigest:'sha256:'+'3'.repeat(64)});
  const proof={historyProtected:true,exactJournal:true,immutableCandidateVerified:true,legacyLiveSha256:sha256(f.oldRaw),liveStatus:404,liveStableSha256:null,normalLiveSourceSha:commit,normalInventoryDigest:record.normalInventoryDigest,mainSha:commit};
  assert.equal(decidePending({record,raw,pin:f.pub,proof}),'resume');
  assert.equal(decidePending({record,raw,pin:f.pub,proof:{...proof,mainSha:'b'.repeat(40)}}),'abandon');
