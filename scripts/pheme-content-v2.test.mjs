@@ -18,7 +18,7 @@ function fixture(t){
  fs.cpSync(source,root,{recursive:true});fs.cpSync(legacy,old,{recursive:true});
  fs.mkdirSync(path.join(root,'news'),{recursive:true});fs.writeFileSync(path.join(root,'news/stories.json'),'original runtime news');fs.writeFileSync(path.join(root,'sw.js'),'ordinary worker');
  const k=keys(),pub=k.publicKey.export({type:'spki',format:'der'}).toString('base64'),oldRaw=fs.readFileSync(path.join(old,'stable.json'));
- const proof={sourceSha:commit,headSha:commit,liveSha:commit,legacyLiveStatus:200,legacyLiveRaw:oldRaw,v2LiveStatus:404};
+ const proof={sourceSha:commit,headSha:commit,liveSha:commit,legacyLiveStatus:200,legacyLiveRaw:oldRaw,v2LiveStatus:404,genesisApproved:true};
  const opts={root,legacy:old,history,pub,proof,buildNumber:1000000,createdAt:'2026-12-23T17:00:00Z'};
  return {tmp,root,old,oldRaw,k,pub,opts,out:n=>path.join(tmp,n)};
 }
@@ -26,10 +26,11 @@ test('legacy exact published feed and current interface can seed separate app-ke
  const f=fixture(t);assert.equal(sha256(f.oldRaw),'107a851043e8bfc5c3958ea0cb957476f57eabc67a29d00827fffcb3a9422532');
  assert.throws(()=>appPin(PINNED_B64),/legacy/);
  assert.equal(appPin(f.pub),f.pub);
+ assert.throws(()=>planV2({...f.opts,proof:{...f.opts.proof,genesisApproved:false}}),/genesis/);
  const p=planV2(f.opts);assert(p.changed);assert.equal(p.manifest.blobBaseUrl,BASE);assert.deepEqual(p.manifest.files.map(x=>x.path),FILES);assert.equal(p.manifest.files.length,12);
  const old=JSON.parse(f.oldRaw);assert.deepEqual(p.manifest.files,old.files);
  const r=requestFor(p,{repository:'marcusdhaynes/Pheme',sourceSha:commit,runId:'123',runAttempt:'1',artifactId:'456',artifactDigest:'sha256:'+'c'.repeat(64)});
- assert.equal(resultPath(r),'https://raw.githubusercontent.com/marcusdhaynes/Somniel-SUR-Signer/sur-signer-state/results/pheme/'+commit+'-123-1-'+r.descriptor_sha256+'.json');
+ assert.equal(resultPath(r),'https://raw.githubusercontent.com/marcusdhaynes/Somniel-SUR-Signer/sur-signer-state-pheme/results/pheme/'+commit+'-123-1-'+r.descriptor_sha256+'.json');
  assert.equal(r.descriptor_sha256,sha256(payload(p.manifest)));
  const raw=signed(p.manifest,f.k.privateKey),m=materialize(p,raw,f.out('first'));
  assert.equal(m.signature.keyId,KEY_ID);assert.deepEqual(fs.readFileSync(path.join(f.out('first'),'sur/stable.json')),f.oldRaw);
