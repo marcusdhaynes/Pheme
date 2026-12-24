@@ -50,3 +50,19 @@ export function recoverDecision(e){
  }else return null;
  return {reserve:`sur-recovery-reserved-${e.sourceSha}`,dispatch:{workflow:'deploy-pages.yml',ref:'main'},beforeDispatch:'persist reservation and recheck exact main'};
 }
+
+/** Injected durable store.reserve(key, record) must be a conditional immutable
+ * create by a protected writer, atomic across independent workflow runs.
+ * Never release reservation: network failures are ambiguous; no second
+ * dispatch is permitted for this source without separately reviewed recovery.
+ */
+export async function reserveAndDispatch(e,{store,currentHead,dispatch}){
+ const d=recoverDecision(e);
+ if(!d)return 'ineligible';
+ if(await currentHead()!==e.sourceSha)return 'head-changed';
+ const reserved=await store.reserve(d.reserve,{sourceSha:e.sourceSha,kind:e.kind,workflow:d.dispatch.workflow});
+ if(reserved!==true)return 'already-reserved';
+ if(await currentHead()!==e.sourceSha)return 'head-changed-after-reservation';
+ await dispatch(d.dispatch);
+ return 'dispatched';
+}
