@@ -16,6 +16,7 @@ cleanup(){
   adb logcat -d -v brief -s chromium:V AndroidRuntime:E System.err:W | tail -n 120 || true
   adb exec-out run-as "$PKG" cat shared_prefs/sur-v2.xml 2>/dev/null || true
  fi
+ adb forward --remove tcp:18766 >/dev/null 2>&1 || true
  adb reverse --remove tcp:18765 >/dev/null 2>&1 || true
  kill "$server_pid" 2>/dev/null || true
  return "$rc"
@@ -69,6 +70,27 @@ open_settings(){
  done
  echo "Paper Type not reached while scrolling visible settings panel" >&2;return 1
 }
+paper(){
+ local expected="$1" pid
+ pid=$(adb shell pidof "$PKG" | tr -d '\r' | cut -d ' ' -f 1)
+ adb forward tcp:18766 "localabstract:webview_devtools_remote_$pid" >/dev/null
+ EXPECTED="$expected" node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+const expected=process.env.EXPECTED;
+const pages=await (await fetch('http://127.0.0.1:18766/json')).json();
+const target=pages.find(p=>p.url.startsWith('https://appassets.androidplatform.net/assets/index.html'));
+assert(target,'isolated fixture WebView not found');
+const ws=new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;setTimeout(()=>reject(Error('CDP open timeout')),5000).unref()});
+const result=await new Promise((resolve,reject)=>{
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id===1)resolve(m)};
+ ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:"document.body.getAttribute('data-paper')",returnByValue:true}}));
+ setTimeout(()=>reject(Error('CDP response timeout')),5000).unref();
+});
+ws.close();assert.equal(result.result.result.value,expected);
+JS
+ adb forward --remove tcp:18766 >/dev/null
+}
 pref(){
  local name="$1"
  adb exec-out run-as "$PKG" cat shared_prefs/sur-v2.xml > "$fixture/state.xml" 2>/dev/null || return 1
@@ -117,8 +139,8 @@ install_time(){ adb shell dumpsys package "$PKG" | grep -m1 "$1" | tr -d '\r'; }
 # Exact real Android package/data path, disposable debug signer only.
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$apks/legacy.apk"
-launch;open_settings;ui "Parchment" false >/dev/null;tap "Parchment" false;ui "Parchment" true >/dev/null
-stop;launch;open_settings;ui "Parchment" true >/dev/null
+launch;open_settings;paper newsprint;tap "Parchment";sleep 1;paper parchment
+stop;launch;open_settings;paper parchment
 stop
 legacy_time=$(install_time firstInstallTime)
 adb exec-out run-as "$PKG" cat shared_prefs/sur.xml > "$fixture/legacy-before.xml"
@@ -136,7 +158,7 @@ wait_count first /sur-v2/stable.json 200 1
 test "$(log_count first /sur-v2/objects/ 200)" -eq 12
 stop;launch
 wait_pref current "$one";wait_pref provisional ""
-ui "PHEME SUR fixture ONE" >/dev/null;open_settings;ui "Parchment" true >/dev/null
+ui "PHEME SUR fixture ONE" >/dev/null;open_settings;paper parchment
 adb exec-out run-as "$PKG" cat shared_prefs/sur.xml > "$fixture/legacy-after.xml"
 cmp "$fixture/legacy-before.xml" "$fixture/legacy-after.xml"
 echo "PASS real same-package APK upgrade, legacy state and real paper preference preserved; first signed v2 content activated by normal launch/health."
@@ -146,7 +168,7 @@ wait_pref provisional "$two"
 test "$(pref current)" = "$one"
 test "$(log_count delta /sur-v2/objects/ 200)" -eq 1
 stop;launch;wait_pref current "$two";wait_pref provisional ""
-ui "PHEME SUR fixture TWO" >/dev/null;open_settings;ui "Parchment" true >/dev/null
+ui "PHEME SUR fixture TWO" >/dev/null;open_settings;paper parchment
 reset_clock;launch;wait_count delta /sur-v2/stable.json 304 1
 test "$(log_count delta /sur-v2/objects/ 200)" -eq 1
 echo "PASS real native one-object delta and 304 with no extra blob, normal boot/health activation."
@@ -163,7 +185,7 @@ test "$(log_count rollback /sur-v2/objects/ any)" -eq 0
 set_mode corrupt;reset_clock;launch;wait_count corrupt /sur-v2/objects/ 200 1
 sleep 2
 test "$(pref current)" = "$two";test "$(pref buildNumber)" = 1000001;test -z "$(pref provisional)"
-ui "PHEME SUR fixture TWO" >/dev/null;open_settings;ui "Parchment" true >/dev/null
+ui "PHEME SUR fixture TWO" >/dev/null;open_settings;paper parchment
 test "$(install_time firstInstallTime)" = "$legacy_time";test "$(install_time lastUpdateTime)" = "$native_update_time"
 adb exec-out run-as "$PKG" cat shared_prefs/sur.xml > "$fixture/legacy-final.xml"
 cmp "$fixture/legacy-before.xml" "$fixture/legacy-final.xml"
