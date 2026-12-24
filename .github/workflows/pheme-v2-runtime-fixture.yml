@@ -1,7 +1,7 @@
 name: PHEME v2 disposable Android runtime fixture
 on:
   push:
-    branches: [verify/pheme-content-v2-android-config]
+    branches: [verify/pheme-v2-native-recovery]
     paths:
       - 'sur/tests/pheme-v2-runtime-*'
       - '.github/workflows/pheme-v2-runtime-fixture.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/verify/pheme-content-v2-android-config'
+    if: github.ref == 'refs/heads/verify/pheme-v2-native-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
