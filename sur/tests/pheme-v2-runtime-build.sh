@@ -40,6 +40,10 @@ old='v.update(canonical(copy).getBytes(StandardCharsets.UTF_8)); return v.verify
 new='byte[] canonicalBytes=canonical(copy).getBytes(StandardCharsets.UTF_8); android.util.Log.i("PhemeFixture","canonical sha256="+sha256(canonicalBytes)+" pin sha256="+sha256(Base64.decode(PUBLIC_KEY_B64,Base64.DEFAULT))); v.update(canonicalBytes); return v.verify(sig);'
 assert s.count(old)==1
 s=s.replace(old,new)
+old='catch(Exception e){fail();}'
+new='catch(Exception e){android.util.Log.w("PhemeFixture","updater check exception",e);fail();}'
+assert s.count(old)==1
+s=s.replace(old,new)
 p.write_text(s)
 print('Private debug fixture changed only exact local test transport URLs and cleartext; production checkout untouched.')
 PY
