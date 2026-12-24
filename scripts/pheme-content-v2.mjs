@@ -116,3 +116,20 @@ export function materialize(plan,raw,out){
  return m;
 }
 
+
+/** Stage only the independently verified existing v2 history; never sign,
+ * select a new pointer, or drop a previously published feed. */
+export function stagePriorV2({history,pub,proof,dist}){
+ appPin(pub,proof.reviewedOtherPins??[]);
+ const prior=loadHistory(history,pub,{liveStatus:proof.v2LiveStatus,liveRaw:proof.v2LiveRaw});
+ if(!prior.manifest){require(proof.genesisApproved===true,'explicit genesis approval required');return null;}
+ const target=path.join(dist,NAMESPACE);require(!fs.existsSync(target),'existing v2 overlay collision');
+ directory(dist);
+ const staging=fs.mkdtempSync(path.join(dist,'.pheme-prior-v2-'));
+ try{
+  for(const [n,b] of prior.files)writeImmutable(staging,n,b);
+  writeImmutable(staging,'stable.json',prior.raw);
+  loadHistory(staging,pub,{liveStatus:200,liveRaw:prior.raw});fs.renameSync(staging,target);
+ }catch(e){fs.rmSync(staging,{recursive:true,force:true});throw e;}
+ return prior.manifest;
+}
