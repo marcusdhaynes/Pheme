@@ -91,3 +91,10 @@ test('independent v2 HTTP ETag and immutable delta preserve legacy public bytes'
  r=await fetch(b+'/sur-v2/stable.json',{headers:{'If-None-Match':tag}});assert.equal(r.status,304);assert.equal((await r.arrayBuffer()).byteLength,0);
 });
 
+
+test('reject shared legacy, independently verified live MeTABolic and reviewed other-app pins',t=>{
+ const f=fixture(t),metabolic='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEXV8TJ1SgOPkgouYQIo69wVa5W88suuSOtl/JAbCqVMMJ3yrAzGnSF+K/ZuZAk4fWzHRdHD63zQ/jhatnwZpb+Q==';
+ assert.equal(sha256(Buffer.from(metabolic,'base64')),'c89c840d0abe2292058531e725476758aae704fef5d182365213091e362483aa');
+ assert.throws(()=>appPin(metabolic),/registered other-app pin/);
+ assert.throws(()=>planV2({...f.opts,proof:{...f.opts.proof,reviewedOtherPins:[f.pub]}}),/registered other-app pin/);
+});
