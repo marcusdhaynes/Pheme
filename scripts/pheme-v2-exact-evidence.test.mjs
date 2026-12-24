@@ -38,3 +38,16 @@ test('bounded timeout and nightly content-change fresh-dispatch; never rerun an 
  const n={...e,kind:'news',normalDeployment:'success',contentChanged:true,runHead:'a'.repeat(40)};
  assert(recoverDecision(n));assert.equal(recoverDecision({...n,contentChanged:false}),null);assert.equal(recoverDecision({...n,normalLiveExact:false}),null);
 });
+
+test('one-shot reservation is durable and atomic across concurrent callers and dispatch failure',async()=>{
+ const {reserveAndDispatch}=await import('./pheme-v2-exact-evidence.mjs');
+ const e={kind:'timeout',sourceSha:sha,mainSha:sha,historiesVerified:true,pending:false,reserved:false,elapsedMs:123,workflowPath:'.github/workflows/deploy-pages.yml',failedStep:'Read immutable signed result from protected central pull authority',failedReason:'CENTRAL_RESULT_TIMEOUT',runHead:sha,normalLiveExact:true};
+ const records=new Set(),store={reserve:async k=>{if(records.has(k))return false;records.add(k);return true}};
+ let n=0;
+ const deps={store,currentHead:async()=>sha,dispatch:async()=>{n++;throw Error('dispatch response lost')}};
+ const outcomes=await Promise.allSettled([reserveAndDispatch(e,deps),reserveAndDispatch(e,deps)]);
+ assert.equal(n,1);assert.equal(records.size,1);assert.equal(outcomes.filter(o=>o.status==='rejected').length,1);
+ assert.equal(await reserveAndDispatch(e,deps),'already-reserved');assert.equal(n,1);
+ let calls=0;const store2={reserve:async()=>true};
+ assert.equal(await reserveAndDispatch(e,{store:store2,currentHead:async()=>++calls===1?sha:'a'.repeat(40),dispatch:async()=>{throw Error('must not dispatch')}}),'head-changed-after-reservation');
+});
