@@ -161,6 +161,21 @@
   const PANEL_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/panel.mjs';
   const IDENTITY_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/identity.mjs';
   const ACCOUNT_URL='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/account-manager.mjs';
+  const OWNER_BASE='https://marcusdhaynes.github.io/Somniel/somniel-login/v1/';
+  const OWNER_APP='pheme-pages',OWNER_CALLBACK='https://marcusdhaynes.github.io/Pheme/';
+  let ownerPromise=null;
+  function exactOwnerPage(){return location.origin+location.pathname===OWNER_CALLBACK;}
+  function getOwnerAdapter(){
+    if(!exactOwnerPage())return Promise.resolve(null);
+    if(!ownerPromise)ownerPromise=Promise.all([getIdentity(),import(OWNER_BASE+'direct-owner-consent-client.mjs'),import(OWNER_BASE+'shellagram-owner-consent-config.mjs')]).then(([identity,client,config])=>{
+      const c=config.qualifiedShellagramOwnerConsent(OWNER_APP,OWNER_CALLBACK);
+      return c?client.createDirectOwnerConsentAdapter({identity,storage:sessionStorage,appId:OWNER_APP,...c,postLaunch:({action,launch})=>{
+        const f=document.createElement('form');f.method='POST';f.action=action;f.target='_top';
+        const i=document.createElement('input');i.type='hidden';i.name='launch';i.value=launch;f.append(i);document.body.append(f);f.submit();
+      }}):null;
+    }).catch(()=>null);
+    return ownerPromise;
+  }
   const CALLBACK='https://marcusdhaynes.github.io/Somniel/somniel-login/account/';
   const SESSION_KEY='pheme.somniel.session.v1';
   const PENDING_KEY='pheme.oauth.pending.v1';
@@ -191,14 +206,17 @@
     return identity;
   }
   const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  async function beginOAuth(provider){
+  async function beginOAuth(provider,requested=false){
     const verifier=encode(crypto.getRandomValues(new Uint8Array(32)));
     const nonce=encode(crypto.getRandomValues(new Uint8Array(24)));
     const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
-    const pending=JSON.stringify({verifier,nonce,started:Date.now()});
+    const owner=await getOwnerAdapter();
+    const optedIn=owner?.capture({requested,provider,challenge})===true;
+    const pending=JSON.stringify({verifier,nonce,provider,started:Date.now()});
     try{sessionStorage.setItem(PENDING_KEY,pending);}catch{}
     try{localStorage.setItem(PENDING_KEY,pending);}catch{}
     const params=new URLSearchParams({[RETURN_PARAM]:'1',origin:location.origin,nonce,provider,challenge});
+    if(optedIn&&provider==='custom:telegram')params.set('owner_consent','1');
     location.assign(CALLBACK+'#'+params.toString());
   }
   function applyKeep(){
@@ -218,7 +236,15 @@
       try{
         const url=new URL(location.href);
         const account=await getIdentity();
-        if(url.searchParams.has(RETURN_PARAM)){
+        const owner=await getOwnerAdapter();
+        const ownerReturning=exactOwnerPage()&&url.searchParams.has('shellagram_result')&&url.searchParams.has('shellagram_state');
+        if(ownerReturning){
+          // Owner completion is independently checked by the adapter. Keep the
+          // ordinary login and only remove its own two callback parameters.
+          try{if(await account.restore()&&owner)await owner.completeOwnerReturn(url.href);}catch{}
+          for(const key of ['shellagram_result','shellagram_state'])url.searchParams.delete(key);
+          history.replaceState(null,'',url.pathname+url.search+url.hash);
+        }else if(url.searchParams.has(RETURN_PARAM)){
           const nonce=url.searchParams.get(RETURN_PARAM),code=url.searchParams.get('code'),failed=url.searchParams.has('error');
           let pending=null;
           try{pending=JSON.parse(sessionStorage.getItem(PENDING_KEY)||localStorage.getItem(PENDING_KEY)||'null');}catch{}
@@ -228,10 +254,12 @@
           history.replaceState(null,'',url.pathname+url.search+url.hash);
           if(failed||!code||code.length>2048||!pending||pending.nonce!==nonce||!/^[-A-Za-z0-9_]{43}$/.test(pending.verifier||'')||!Number.isFinite(pending.started)||Date.now()-pending.started<0||Date.now()-pending.started>600000)throw new Error('Somniel sign-in could not be completed. Open Somniel Login and try again.');
           await account.exchangeCode(code,pending.verifier);
+          const result=await owner?.afterPkce({provider:pending.provider,verifier:pending.verifier,verifiedSignIn:true});
+          if(result?.kind==='approval-pending')return;
         }else await account.restore();
         user=account.signedIn?await account.getUser():null;
         if(user){const {accountApi}=await loadModules();try{username=await accountApi.readUsername(account,user.id)||'';}catch{username='';}}
-      }catch(err){user=null;username='';authError=err?.message||'Somniel Login is unavailable right now.';}
+      }catch(err){(await getOwnerAdapter())?.clear();user=null;username='';authError=err?.message||'Somniel Login is unavailable right now.';}
       updateButton();
     })();
     return initPromise;
@@ -242,12 +270,13 @@
       const {panel}=await loadModules();
       const account=await getIdentity();
       await init();
-      panel.mountSomnielLogin(root,{appName:'your Pheme workspace',compact:true,inlineAccount:true});
+      const owner=await getOwnerAdapter();
+      const mounted=panel.mountSomnielLogin(root,{appName:'your Pheme workspace',compact:true,inlineAccount:true,shellagramConsent:owner?{officialOwnerApprovalReady:true,startOfficialOwnerApproval:args=>owner.afterPkce(args)}:null});
       root.dataset.somnielVersion=panel.VERSION||'';
       root.dataset.somnielSource='live';
       if(user){
         panel.showSomnielAccount(root,{identity:account,user,username,onSignOut:async()=>{
-          try{await account.signOut();}catch{}
+          owner?.clear();try{await account.signOut();}catch{}
           user=null;username='';updateButton();render();
         }});
         return;
@@ -258,11 +287,11 @@
       const available=await account.providers().catch(()=>({}));
       if(typeof panel.applyProviderAvailability==='function')panel.applyProviderAvailability(root,available);
       for(const btn of root.querySelectorAll('[data-provider-id]')){
-        btn.addEventListener('click',async()=>{
+        btn.addEventListener('click',async event=>{
           const info=(panel.PROVIDERS||[]).find(p=>p.id===btn.dataset.providerId);
           const provider=info&&info.auth;
           if(!provider||btn.disabled||available[provider]!==true)return;
-          try{statusEl.textContent='';applyKeep();await beginOAuth(provider);}
+          try{const requested=mounted.shellagramConsent?.takeIntent(provider,event)===true;statusEl.textContent='';applyKeep();await beginOAuth(provider,requested);}
           catch(err){statusEl.textContent=err?.message||'Sign-in could not be started.';}
         });
       }
@@ -283,7 +312,8 @@
   // Boot only when returning from OAuth or a session already exists, so
   // signed-out reading makes no canonical-module requests.
   try{
-    const returning=new URL(location.href).searchParams.has(RETURN_PARAM);
+    const returnURL=new URL(location.href);
+    const returning=returnURL.searchParams.has(RETURN_PARAM)||(exactOwnerPage()&&returnURL.searchParams.has('shellagram_result')&&returnURL.searchParams.has('shellagram_state'));
     const stored=localStorage.getItem(SESSION_KEY)||sessionStorage.getItem(SESSION_KEY)||(keepConsent()&&localStorage.getItem('somniel.identity.shared.v1'));
     if(returning||stored)init();
   }catch{}
