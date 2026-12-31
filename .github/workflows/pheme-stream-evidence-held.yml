@@ -1,0 +1,23 @@
+name: PHEME held streaming evidence fixtures
+on:
+  push:
+    branches: [prepare/pheme-publisher-streaming-held-20261230]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    if: github.repository == 'marcusdhaynes/Pheme' && github.ref == 'refs/heads/prepare/pheme-publisher-streaming-held-20261230'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Exact streaming content and adversarial archives
+        run: node --max-old-space-size=32 --test scripts/pheme-stream-evidence.test.mjs
+      - name: Held publisher old and new qualification fixtures
+        env:
+          PHEME_TEST_SOURCE: ${{ github.workspace }}
+          PHEME_TEST_LEGACY: ${{ github.workspace }}/sur
+        run: node --test scripts/pheme-content-v2.test.mjs scripts/pheme-v2-exact-evidence.test.mjs scripts/pheme-activation-held.test.mjs scripts/pheme-history-ledger.test.mjs

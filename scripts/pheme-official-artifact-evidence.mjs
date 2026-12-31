@@ -1,49 +1,52 @@
 // App-side independent exact official GitHub evidence. No credential writes
 // or deploy calls. All public/API destinations are fixed; injected fetch is
 // only for disposable fixtures.
-import {assert,readTar,singleZipMember} from './pheme-official-archive.mjs';
+import {assert} from './pheme-official-archive.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spoolVerified,verifyStream,unzipVerifiedMember,verifyTarInventory,tarBudget,withEvidenceDirectory,fetchHeaders,idleChunks} from './pheme-stream-evidence.mjs';
 import {strictJson} from './pheme-strict-json.mjs';
 import {canonical,sha256,payload,verify,PINNED_B64,KEY_ID as LEGACY_KEY} from './pheme-sur-protocol.mjs';
 import {FILES} from './pheme-content-v2.mjs';
 import {NORMAL,normalProjection} from './pheme-v2-exact-evidence.mjs';
 import {signedCandidate} from './pheme-activation-journal.mjs';
 const API='https://api.github.com/repos/marcusdhaynes/Pheme',WEB='https://marcusdhaynes.github.io/Pheme/',RID='1439118369',OID='16930129',REPO='marcusdhaynes/Pheme';
-const MAX=136*1024*1024,FILE_MAX=25*1024*1024,JSON_MAX=2*1024*1024;
+const JSON_MAX=2*1024*1024;
 const SHA=/^[a-f0-9]{40}$/,ID=/^[1-9][0-9]{0,19}$/,DIGEST=/^sha256:[a-f0-9]{64}$/;
 const time=t=>{const v=Date.parse(t);assert(Number.isFinite(v),'invalid timestamp');return v};
-const exact=(a,b)=>a.size===b.size&&[...a].every(([p,v])=>b.get(p)?.equals(v));
 const safe=p=>typeof p==='string'&&p.length<=512&&!p.startsWith('/')&&!p.includes('\\')&&!/[\x00-\x1f]/.test(p)&&p.split('/').every(v=>v&&!v.startsWith('.'));
-async function bytes(r,max){let n=0,parts=[];for await(const b of r.body){n+=b.length;assert(n<=max,'official evidence size exceeds bound');parts.push(Buffer.from(b))}return Buffer.concat(parts)}
+async function bytes(r,max){let n=0,parts=[];for await(const b of idleChunks(r.body)){n+=b.length;assert(n<=max,'official evidence size exceeds bound');parts.push(Buffer.from(b))}return Buffer.concat(parts)}
 export function createOfficialPhemeEvidence({fetchImpl=fetch,readToken=null,readSource,readLegacy,writer,pin,genesisApproved=false,approvedWorkflowDigest}){
  assert(typeof readSource==='function'&&typeof readLegacy==='function'&&writer&&DIGEST.test(approvedWorkflowDigest),'independent source/history/workflow policy required');
  const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'pheme-official-proof'};
  async function api(route){
   assert(route===''||typeof route==='string'&&route.startsWith('/')&&!route.startsWith('//'),'fixed API route');
-  const request=token=>fetchImpl(API+route,{method:'GET',redirect:'manual',headers:{...headers,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(20000)});
+  const request=token=>fetchHeaders(fetchImpl,API+route,{method:'GET',redirect:'manual',headers:{...headers,...(token?{Authorization:'Bearer '+token}:{})}},20000);
   let r=await request(null);
   if([401,403,404].includes(r.status)&&readToken){await r.body?.cancel();const token=await readToken();assert(typeof token==='string'&&token.length>=20&&!/[\r\n]/.test(token),'invalid repository read token');r=await request(token)}
   return r;
  }
  async function json(route){const r=await api(route);assert(r.status===200,'official API unavailable '+route);return strictJson(await bytes(r,JSON_MAX))}
- async function archive(item){
+ async function archive(item,destination){
   let r=await api('/actions/artifacts/'+String(item.id)+'/zip');
   if([301,302,303,307,308].includes(r.status)){
    const loc=r.headers.get('location');assert(typeof loc==='string'&&loc.length<=8192,'artifact redirect missing');const u=new URL(loc);
    assert(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(/^[a-z0-9-]+\.blob\.core\.windows\.net$/.test(u.hostname)||/^[a-z0-9-]+\.actions\.githubusercontent\.com$/.test(u.hostname)||/^[a-z0-9-]+\.actions\.github\.com$/.test(u.hostname)),'artifact redirect scope');
-   await r.body?.cancel();r=await fetchImpl(u.href,{method:'GET',redirect:'error',headers:{'User-Agent':'pheme-official-proof'},signal:AbortSignal.timeout(60000)});
+   await r.body?.cancel();r=await fetchHeaders(fetchImpl,u.href,{method:'GET',redirect:'error',headers:{'User-Agent':'pheme-official-proof'}},20000);
   }
-  assert(r.status===200,'artifact unavailable');const raw=await bytes(r,MAX);assert('sha256:'+sha256(raw)===item.digest,'artifact archive bytes mismatch');return raw;
+  assert(r.status===200,'artifact unavailable');await spoolVerified(r.body,destination,item.size_in_bytes,item.digest.slice(7));return destination;
  }
- async function publicFile(p,source){
+ async function publicResponse(p,source){
   assert(safe(p)&&SHA.test(source),'public proof path');
   const u=new URL(p.split('/').map(encodeURIComponent).join('/'),WEB);assert(u.origin==='https://marcusdhaynes.github.io'&&u.pathname.startsWith('/Pheme/'),'public origin scope');
   u.searchParams.set('sur-verify',source);
-  const r=await fetchImpl(u.href,{method:'GET',redirect:'error',headers:{'User-Agent':'pheme-official-proof','Cache-Control':'no-cache'},signal:AbortSignal.timeout(30000)});
-  if(r.status===404){await r.body?.cancel();return {status:404,raw:null}}
-  assert(r.status===200,'public file unavailable '+p);return {status:200,raw:await bytes(r,FILE_MAX)};
+  const r=await fetchHeaders(fetchImpl,u.href,{method:'GET',redirect:'error',headers:{'User-Agent':'pheme-official-proof','Cache-Control':'no-cache'}},20000);
+  if(r.status===404){await r.body?.cancel();return r}
+  assert(r.status===200,'public file unavailable '+p);return r;
  }
+ async function publicFile(p,source){const r=await publicResponse(p,source);return {status:r.status,raw:r.status===200?await bytes(r,JSON_MAX):null}}
  async function liveMap(expected,source){
-  for(const [p,b] of expected){const r=await publicFile(p,source);if(r.status!==200||!r.raw.equals(b))return false;}return true;
+  for(const [p,b] of expected){const r=await publicResponse(p,source);if(r.status!==200)return false;try{await verifyStream(r.body,b.length,sha256(b))}catch{return false}}return true;
  }
  async function main(){const q=await json('/branches/main');assert(q.protected===true&&SHA.test(q.commit?.sha),'PHEME main unprotected');return q.commit.sha}
  async function workflowSource(source,expectedDigest=approvedWorkflowDigest){
@@ -72,25 +75,30 @@ export function createOfficialPhemeEvidence({fetchImpl=fetch,readToken=null,read
   for(const name of names){const found=job.steps.filter(s=>s.name===name);assert(found.length===1&&found[0].status==='completed'&&found[0].conclusion==='success'&&job.steps.indexOf(found[0])>last,'ordinary step failed/out of order '+name);last=job.steps.indexOf(found[0])}
   return {run:b,job};
  }
- async function officialArchives(record,request){
+ async function officialArchives(record,request,expectedNormal,expectedSource){
   const {run,job}=await runMetadata(record),list=await json('/actions/runs/'+record.runId+'/artifacts?per_page=100');
   assert(Array.isArray(list.artifacts)&&list.total_count===list.artifacts.length&&list.artifacts.length<=100,'artifacts ambiguous');
-  async function select(name,id,digest,stepName,member){
+  async function select(name,id,digest,stepName,member,expected=null){
    assert(ID.test(id)&&DIGEST.test(digest),'artifact identity format');
    const rows=list.artifacts.filter(a=>a.name===name&&!a.expired);
    assert(rows.length===1&&String(rows[0].id)===id&&rows[0].digest===digest,'exact listed artifact mismatch');
    const a=await json('/actions/artifacts/'+id),s=job.steps.find(s=>s.name===stepName);
-   assert(String(a.id)===id&&a.name===name&&a.expired===false&&a.digest===digest&&a.size_in_bytes>0&&a.size_in_bytes<=MAX&&String(a.workflow_run?.id)===record.runId&&a.workflow_run?.head_sha===record.sourceSha&&String(a.workflow_run?.repository_id)===RID&&String(a.workflow_run?.head_repository_id)===RID,'artifact origin/digest mismatch');
+   assert(String(a.id)===id&&a.name===name&&a.expired===false&&a.digest===digest&&Number.isSafeInteger(a.size_in_bytes)&&a.size_in_bytes>0&&String(a.workflow_run?.id)===record.runId&&a.workflow_run?.head_sha===record.sourceSha&&String(a.workflow_run?.repository_id)===RID&&String(a.workflow_run?.head_repository_id)===RID,'artifact origin/digest mismatch');
    assert(time(a.created_at)>=time(run.run_started_at)&&time(a.created_at)>=time(s.started_at)&&time(a.created_at)<=time(s.completed_at),'artifact outside exact step window');
-   return singleZipMember(await archive(a),member);
+   return withEvidenceDirectory(async dir=>{
+    const zip=path.join(dir,"artifact.zip"),out=path.join(dir,"member");
+    await archive(a,zip);await unzipVerifiedMember(zip,out,member,expected?tarBudget(expected):JSON_MAX);
+    if(expected){verifyTarInventory(out,expected);return true}
+    return fs.readFileSync(out);
+   });
   }
   const suffix=record.runId+'-'+record.runAttempt;
   assert(new Set([record.requestArtifactId,record.qualifiedArtifactId,record.pagesArtifactId]).size===3,'artifact IDs not independent');
-  const normal=readTar(await select('github-pages-'+suffix,record.pagesArtifactId,record.pagesArtifactDigest,'Upload PHEME site','artifact.tar'));
-  const source=readTar(await select('pheme-sur-qualified-'+suffix,record.qualifiedArtifactId,record.qualifiedArtifactDigest,'Upload qualified PHEME static source','pheme-web.tar'));
+  await select('github-pages-'+suffix,record.pagesArtifactId,record.pagesArtifactDigest,'Upload PHEME site','artifact.tar',expectedNormal);
+  await select('pheme-sur-qualified-'+suffix,record.qualifiedArtifactId,record.qualifiedArtifactDigest,'Upload qualified PHEME static source','pheme-web.tar',expectedSource);
   const q=strictJson(await select('pheme-sur-request-'+suffix,record.requestArtifactId,record.requestArtifactDigest,'Publish immutable SUR signing request','request.json'));
   assert(canonical(q)===canonical(request),'immutable request bytes differ');
-  return {normal,source,event:run.event};
+  return {event:run.event};
  }
  return {
   async qualifiedProof({record:r,request,raw,objects}){
@@ -98,7 +106,7 @@ export function createOfficialPhemeEvidence({fetchImpl=fetch,readToken=null,read
    assert(await main()===r.sourceSha,'current main changed');const tree=await workflowSource(r.sourceSha);assert(r.workflowDigest===approvedWorkflowDigest,'record workflow digest mismatch');
    const h=await writer.snapshot();assert(h.head===r.baseHistorySha&&!h.pending,'history changed or pending');
    const old=await legacyMap(r.sourceSha),prior=priorMap(h),normal=normalProjection(tree,r.sourceSha),expected=new Map([...normal,...old,...prior]);
-   const a=await officialArchives(r,request);assert(exact(a.normal,expected)&&exact(a.source,new Map(FILES.map(p=>[p,tree.get(p)]))),'official archive bytes differ from exact source/prior');
+   const a=await officialArchives(r,request,expected,new Map(FILES.map(p=>[p,tree.get(p)])));
    assert((await json('/pages/deployments/'+r.sourceSha)).status==='succeed','normal Pages deployment not successful');
    assert(await liveMap(expected,r.sourceSha),'normal/legacy/prior live bytes differ');
    if(!h.stable)assert(genesisApproved&&(await publicFile('sur-v2/stable.json',r.sourceSha)).status===404,'unauthorized genesis/nonempty public v2');
