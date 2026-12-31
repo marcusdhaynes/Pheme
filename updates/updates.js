@@ -80,6 +80,9 @@
 
   function check(onSection) {
     if (!isNativeContext()) return;
+    // A genuine SUR shell checks signed content independently and never asks
+    // for a release download after an ordinary website change.
+    try { if (window.PhemeContentUpdater && window.PhemeContentUpdater.enabled()) return; } catch (e) {}
     fetchLatestRelease().then(function (latest) {
       if (!latest) { if (onSection) onSection(null, "error"); return; }
       var newer = compareSemver(latest.version, CURRENT_VERSION) > 0;
