@@ -1,6 +1,6 @@
 import {inflateRawSync} from 'node:zlib';
-import {sha256} from './pheme-sur-protocol.mjs';
-const MAX=128*1024*1024, ENTRY_MAX=25*1024*1024, ARCHIVE_MAX=MAX+8*1024*1024;
+// Metadata-only timeout marker path; content archives use pheme-stream-evidence.
+const ARCHIVE_MAX=2*1024*1024;
 const utf8=new TextDecoder('utf-8',{fatal:true});
 export function assert(ok,msg){if(!ok)throw Error(msg)}
 function bounds(b,start,n){assert(Number.isSafeInteger(start)&&Number.isSafeInteger(n)&&start>=0&&n>=0&&start+n<=b.length,'archive bounds')}
@@ -37,43 +37,4 @@ export function singleZipMember(b,expected){
  const out=method===0?data:inflateRawSync(data,{maxOutputLength:ARCHIVE_MAX});
  assert(out.length===size&&crc32(out)===crc,'ZIP integrity');
  return out;
-}
-function textField(h,p,n){const f=h.subarray(p,p+n),zero=f.indexOf(0);return utf8.decode(zero<0?f:f.subarray(0,zero))}
-function oct(h,p,n){const s=textField(h,p,n).trim();assert(/^[0-7]+$/.test(s),'TAR non-octal field');const v=parseInt(s,8);assert(Number.isSafeInteger(v),'TAR numeric range');return v}
-function safePath(s){
- assert(typeof s==='string'&&s.length<=512&&!s.startsWith('/')&&!s.includes('\\')&&!/[\x00-\x1f\x7f]/.test(s)&&!s.split('/').some(v=>!v||v.startsWith('.')),'TAR unsafe path');
- return s;
-}
-export function readTar(tar){
- assert(Buffer.isBuffer(tar)&&tar.length<=ARCHIVE_MAX&&tar.length%512===0,'TAR size');
- let offset=0, total=0, ended=false;const seen=new Set(), files=new Map();
- while(offset+512<=tar.length){
-   const h=tar.subarray(offset,offset+512);offset+=512;
-   if(h.every(v=>v===0)){
-     assert(offset+512<=tar.length&&tar.subarray(offset).every(v=>v===0),'TAR trailing bytes');ended=true;break;
-   }
-   assert(h.subarray(257,262).toString('ascii')==='ustar','TAR unsupported format');
-   const checksum=oct(h,148,8);let sum=0;for(let i=0;i<512;i++)sum+=i>=148&&i<156?32:h[i];
-   assert(sum===checksum,'TAR checksum');
-   const type=h[156];assert(type===0||type===48||type===53,'TAR non-regular member');
-   let name=textField(h,0,100);const prefix=textField(h,345,155);
-   if(prefix&&h[262]===0)name=prefix+'/'+name;
-   // GNU TAR magic uses a nonzero sixth byte; its prefix field is not USTAR.
-   if(name.startsWith('./'))name=name.slice(2);
-   if(type===53&&name.endsWith('/'))name=name.slice(0,-1);
-   const size=oct(h,124,12);assert(size<=ENTRY_MAX,'TAR per-file limit');
-   if(type===53){assert(size===0,'TAR directory content');if(!name||name==='.')continue;}
-   safePath(name);const folded=name.toLowerCase();
-   assert(!seen.has(folded)&&seen.size<8192,'TAR duplicate/member limit');seen.add(folded);
-   if(type===53)continue;
-   assert(total+size<=MAX&&files.size<4096,'TAR aggregate limit');total+=size;
-   bounds(tar,offset,size);files.set(name,tar.subarray(offset,offset+size));
-   offset+=Math.ceil(size/512)*512;assert(offset<=tar.length,'TAR truncated');
- }
- assert(ended&&files.size>0,'TAR incomplete');
- const foldedFiles=new Set([...files.keys()].map(name=>name.toLowerCase()));
- for(const name of foldedFiles){
-   let parent=name;while(parent.includes('/')){parent=parent.slice(0,parent.lastIndexOf('/'));assert(!foldedFiles.has(parent),'TAR conflicting parent file')}
- }
- return files;
 }

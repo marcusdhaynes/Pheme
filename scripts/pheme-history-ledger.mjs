@@ -6,6 +6,7 @@ import {spawnSync} from 'node:child_process';
 import {canonical,sha256,payload} from './pheme-sur-protocol.mjs';
 import {appPin} from './pheme-content-v2.mjs';
 import {pendingRecord,signedCandidate,decidePending} from './pheme-activation-journal.mjs';
+import {diskSpace} from './pheme-stream-evidence.mjs';
 const HISTORY_RELEASED=false,REPO='marcusdhaynes/Pheme',REF='refs/heads/sur-content-history-v2';
 const SHA=/^[a-f0-9]{40}$/,HEX=/^[a-f0-9]{64}$/,ID=/^[1-9][0-9]{0,19}$/;
 const TUPLE='[a-f0-9]{40}-[1-9][0-9]{0,19}-[1-9][0-9]{0,19}-[a-f0-9]{64}';
@@ -49,7 +50,12 @@ export class PhemeHistoryLedger{
   const files=new Map();let total=0;
   for(const row of entries){
    const m=row.match(/^100644 blob ([a-f0-9]{40})\t(.*)$/);require(m&&allowed(m[2])&&!files.has(m[2]),'unexpected history path or nonregular entry');
-   const bytes=this.#git(['cat-file','blob',m[1]],{binary:true,max:25*1024*1024});total+=bytes.length;require(total<=128*1024*1024,'history aggregate bound');files.set(m[2],bytes);
+   const size=Number(this.#git(['cat-file','-s',m[1]]).trim());
+   require(Number.isSafeInteger(size)&&size>=0&&size<=100*1024*1024,'GitHub regular-object platform limit exceeded');
+   total+=size;require(Number.isSafeInteger(total),'history size overflow');
+   diskSpace(this.directory,size);
+   require(process.availableMemory()>=size+16*1024*1024,'insufficient runner memory for exact history object; retry on larger runner');
+   const bytes=this.#git(['cat-file','blob',m[1]],{binary:true,max:size+65536});require(bytes.length===size,'history object declared size mismatch');files.set(m[2],bytes);
   }
   const after=await this.protection();require(after?.protected===true&&after.sha===head,'PHEME history moved during read');
   return this.#validate({head,files});

@@ -12,6 +12,7 @@ import {createOfficialPhemeEvidence} from './pheme-official-artifact-evidence.mj
 import {reserveAndDispatch} from './pheme-v2-exact-evidence.mjs';
 import {singleZipMember} from './pheme-official-archive.mjs';
 import {strictJson} from './pheme-strict-json.mjs';
+import {verifyStream,diskSpace,fetchHeaders,idleChunks} from './pheme-stream-evidence.mjs';
 const PHEME_APP_ACTIVATION_RELEASED=false;
 const PHEME_HISTORY_WRITER_RELEASED=false;
 const mode=process.argv[2],preserveMode=['stage-prior','stage-prior-news','recover-pending','recover-pending-news','verify-recovered-normal','verify-live-and-promote'].includes(mode);
@@ -37,15 +38,16 @@ function git(args,{binary=false,limit=32*1024*1024}={}){
 }
 if(['stage-prior-news','recover-pending-news'].includes(mode)||mode==='reserve-fresh-normal-recovery'&&process.env.PHEME_RECOVERY_KIND==='news')source=git(['rev-parse','HEAD']);
 else if(['prepare-source','freeze-request','wait-result'].includes(mode))require(['push','workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME),'ordinary main event required; never sign from scheduled news');
-async function get(url,{api=false,allow404=false,max=25*1024*1024}={}){
+async function get(url,{api=false,allow404=false,max=2*1024*1024,expected=null}={}){
  const u=new URL(url);require(u.protocol==='https:'&&!u.username&&!u.password&&!u.port,'invalid fixed HTTPS evidence URL');
  const headers={'User-Agent':'somniel-pheme-held','Cache-Control':'no-cache'};
  if(api){require(u.origin==='https://api.github.com'&&u.pathname.startsWith('/repos/'+repo+'/'),'API scope');headers.Accept='application/vnd.github+json';if(process.env.GH_TOKEN)headers.Authorization='Bearer '+process.env.GH_TOKEN}
  else require(u.origin==='https://marcusdhaynes.github.io'&&u.pathname.startsWith('/Pheme/')||u.origin==='https://raw.githubusercontent.com'&&u.pathname.startsWith('/marcusdhaynes/Somniel-SUR-Signer/sur-signer-state-pheme/results/pheme/'),'public proof URL scope');
- const r=await fetch(u.href,{method:'GET',redirect:'error',headers,signal:AbortSignal.timeout(30000)});
+ const r=await fetchHeaders(fetch,u.href,{method:'GET',redirect:'error',headers},20000);
  if(allow404&&r.status===404){await r.body?.cancel();return {status:404,raw:null}}
  require(r.status===200,'public evidence HTTP '+r.status+' '+u.pathname);
- let length=0,parts=[];for await(const chunk of r.body){length+=chunk.length;require(length<=max,'evidence exceeds bound');parts.push(Buffer.from(chunk))}
+ if(expected!==null){await verifyStream(r.body,expected.length,sha256(expected));return {status:200,verified:true}}
+ let length=0,parts=[];for await(const chunk of idleChunks(r.body)){length+=chunk.length;require(length<=max,'evidence exceeds bound');parts.push(Buffer.from(chunk))}
  return {status:200,raw:Buffer.concat(parts)};
 }
 const api=async p=>JSON.parse((await get('https://api.github.com/repos/'+repo+p,{api:true,max:2*1024*1024})).raw);
@@ -53,7 +55,7 @@ async function artifact(id,name){
  require(/^[1-9][0-9]*$/.test(id),'artifact ID');const a=await api('/actions/artifacts/'+id);
  require(String(a.id)===id&&a.name===name&&a.expired===false&&/^sha256:[a-f0-9]{64}$/.test(a.digest)&&String(a.workflow_run?.id)===runId&&a.workflow_run?.head_sha===source,'exact artifact metadata mismatch');return a;
 }
-const live=async(p,allow404=false)=>get('https://marcusdhaynes.github.io/Pheme/'+p.split('/').map(encodeURIComponent).join('/')+'?sur-verify='+source,{allow404});
+const live=async(p,allow404=false,expected=null)=>get('https://marcusdhaynes.github.io/Pheme/'+p.split('/').map(encodeURIComponent).join('/')+'?sur-verify='+source,{allow404,expected});
 async function head(){
  const b=await api('/branches/main');require(b.protected===true&&b.commit?.sha===source&&git(['rev-parse','HEAD'])===source&&git(['ls-remote','--exit-code','origin','refs/heads/main']).split(/\s+/)[0]===source,'protected exact main moved');
 }
@@ -72,16 +74,23 @@ function ensureSource(sha){
  const test=spawnSync('git',['-C',root,'cat-file','-e',sha+'^{commit}'],{timeout:30000});
  if(test.status!==0)git(['fetch','--no-tags','origin',sha]);
 }
+function gitBlob(sha){
+ const size=Number(git(['cat-file','-s',sha]));
+ require(Number.isSafeInteger(size)&&size>=0&&size<=100*1024*1024,'GitHub regular-object platform limit exceeded');
+ diskSpace(work,size);
+ require(process.availableMemory()>=size+16*1024*1024,'insufficient runner memory for exact source object; retry on larger runner');
+ const b=git(['cat-file','blob',sha],{binary:true,limit:size+65536});require(b.length===size,'exact Git object size mismatch');return b;
+}
 async function readSource(p,sha){
  ensureSource(sha);
  require(NORMAL.includes(p)||p==='.github/workflows/deploy-pages.yml'||p==='sur/stable.json'||/^sur\/objects\/[a-f0-9]{64}$/.test(p),'source evidence path out of scope');
  const row=git(['ls-tree',sha,'--',p]),m=row.match(/^100644 blob ([a-f0-9]{40})\t(.*)$/);
- require(m&&m[2]===p,'nonregular source blob');return git(['cat-file','blob',m[1]],{binary:true,limit:25*1024*1024});
+ require(m&&m[2]===p,'nonregular source blob');return gitBlob(m[1]);
 }
 async function readLegacy(sha){
  ensureSource(sha);const out=new Map([['sur/stable.json',await readSource('sur/stable.json',sha)]]);
  for(const row of git(['ls-tree','-r',sha,'--','sur/objects']).split('\n').filter(Boolean)){
-  const m=row.match(/^100644 blob ([a-f0-9]{40})\t(sur\/objects\/[a-f0-9]{64})$/);require(m,'invalid legacy tree entry');out.set(m[2],git(['cat-file','blob',m[1]],{binary:true,limit:25*1024*1024}));
+  const m=row.match(/^100644 blob ([a-f0-9]{40})\t(sur\/objects\/[a-f0-9]{64})$/);require(m,'invalid legacy tree entry');out.set(m[2],gitBlob(m[1]));
  }
  return out;
 }
@@ -91,6 +100,7 @@ function coordinator(){
 }
 function writeOverlay(files){
  const target=path.join(dist,'sur-v2');require(!fs.existsSync(target),'existing v2 overlay collision in fresh dist');
+ const bytes=[...files.values()].reduce((n,b)=>n+b.length,0);diskSpace(dist,bytes);
  const staging=fs.mkdtempSync(path.join(dist,'.pheme-candidate-v2-'));
  try{
   for(const [p,b] of files){require(/^(?:stable\.json|objects\/[a-f0-9]{64}|releases\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json)$/.test(p)&&Buffer.isBuffer(b),'overlay path out of scope');const dest=path.join(staging,p);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,b,{flag:'wx'});}
@@ -105,12 +115,12 @@ async function evidence({normal=false}={}){
  const tree=new Map(NORMAL.map(p=>[p,file(path.join(root,p))]));
  let normalInventoryDigest=null;
  if(normal){
-  const staged=new Map(NORMAL.map(p=>[p,file(path.join(dist,p))])),actual=new Map();
-  for(const p of NORMAL)actual.set(p,(await live(p)).raw);
-  assertNormalParity(tree,source,staged,actual);
-  normalInventoryDigest=sha256(Buffer.from(canonical([...actual].map(([p,b])=>({path:p,sha256:sha256(b)})))));
+  const staged=new Map(NORMAL.map(p=>[p,file(path.join(dist,p))]));
+  for(const [p,b] of staged)await live(p,false,b);
+  assertNormalParity(tree,source,staged,staged); // streamed live bytes independently verified above
+  normalInventoryDigest=sha256(Buffer.from(canonical([...staged].map(([p,b])=>({path:p,sha256:sha256(b)})))));
   // Compare all old immutable objects, not only stable pointer.
-  for(const n of fs.readdirSync(path.join(root,'sur/objects'))){require(/^[a-f0-9]{64}$/.test(n),'legacy name');require((await live('sur/objects/'+n)).raw.equals(file(path.join(root,'sur/objects',n))),'legacy live object mismatch')}
+  for(const n of fs.readdirSync(path.join(root,'sur/objects'))){require(/^[a-f0-9]{64}$/.test(n),'legacy name');await live('sur/objects/'+n,false,file(path.join(root,'sur/objects',n)))}
  }
  return {h,proof,normalInventoryDigest};
 }
@@ -187,9 +197,9 @@ if(mode==='stage-prior'||mode==='stage-prior-news'){
   process.exit(0);
  }
  const normal=normalProjection(new Map(NORMAL.map(p=>[p,file(path.join(root,p))])),source);
- for(const [p,b] of normal)require((await live(p)).raw.equals(b),'actual normal live parity changed');
- for(const [p,b] of await readLegacy(source))require((await live(p)).raw.equals(b),'actual legacy live changed');
- for(const [p,b] of existing.files)if(p.startsWith('feed/'))require((await live('sur-v2/'+p.slice(5))).raw.equals(b),'actual prior feed changed');
+ for(const [p,b] of normal)await live(p,false,b);
+ for(const [p,b] of await readLegacy(source))await live(p,false,b);
+ for(const [p,b] of existing.files)if(p.startsWith('feed/'))await live('sur-v2/'+p.slice(5),false,b);
  if(!existing.stable)require(genesisApproved&&(await live('sur-v2/stable.json',true)).status===404,'genesis not approved');
  const changed=!existing.stableManifest||existing.stableManifest.files.some(f=>sha256(file(path.join(root,f.path)))!==f.sha256);
  if(!changed)process.exit(0);
